@@ -9,6 +9,7 @@ dependencies = [
     "typer>=0.15",
     "telethon>=1.40,<2",
     "pillow>=11",
+    "aiohttp>=3.12,<4",
 ]
 
 [project.scripts]

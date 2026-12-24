@@ -1,3 +1,4 @@
+import asyncio
 import os
 from getpass import getpass
 from pathlib import Path
@@ -7,6 +8,7 @@ from telethon import TelegramClient, events, functions, utils
 from .folders import build_folders
 from .media import attachment
 from .model import Message
+from .streaming import VideoStream, play
 
 
 class SessionClient(TelegramClient):
@@ -73,6 +75,7 @@ class Telegram:
         self.names = {}
         self.unread = {"saved": 0}
         self.read_max = {}
+        self.video = None
 
     async def dialogs(self):
         me = await self.client.get_me()
@@ -97,7 +100,7 @@ class Telegram:
             )
         ]
 
-    async def download(self, name, item, path, preview, progress=None):
+    async def media_message(self, name, item):
         raw = await self.client.get_messages(self.peers[name], ids=item.message_id)
         if (
             not raw
@@ -105,6 +108,36 @@ class Telegram:
             or getattr(raw.media, "ttl_seconds", None)
         ):
             raise ValueError
+        return raw
+
+    async def stop_video(self):
+        if self.video is not None:
+            await self.video.close()
+            self.video = None
+
+    async def stream_video(self, name, item, on_error):
+        raw = await self.media_message(name, item)
+        if not raw.document.size:
+            return False
+        await self.stop_video()
+        self.video = VideoStream(self.client, raw, on_error)
+        try:
+            url = await self.video.start()
+            if await play(url):
+                try:
+                    async with asyncio.timeout(20):
+                        await self.video.started.wait()
+                except TimeoutError:
+                    await self.stop_video()
+                    on_error()
+                return True
+        except OSError:
+            pass
+        await self.stop_video()
+        return False
+
+    async def download(self, name, item, path, preview, progress=None):
+        raw = await self.media_message(name, item)
         thumb = None
         if preview and raw.photo:
             sizes = [s for s in raw.photo.sizes if getattr(s, "w", 0) and s.w <= 800]

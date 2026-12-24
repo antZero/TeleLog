@@ -121,12 +121,18 @@ Select a post with ↑ or ↓. The feed shows short labels such as `[IMG]`, `[IM
 | F10 or `:preview` | Open the gallery. Photos use colored Unicode half blocks |
 | Enter in the gallery | Download the original photo and view it in a separate TeleLog window. Use ← / → for album items and Esc to return to the terminal. Requires Tk and a graphical desktop |
 | ← / → | Browse album items |
-| Ctrl+O or `:open` | Download and open the original in the default desktop app. In the feed this opens the first item |
+| Ctrl+O or `:open` | Stream a video or open the original attachment. In the feed this opens the first item |
 | Esc | Return to the previous view |
 
 Try the offline gallery with `uv run telelog --demo`, then type `:use coffee` and press F10. If your terminal intercepts F10, use `:preview` or rebind `preview` and `open`.
 
-Photo previews request a smaller Telegram image when available. Some previews require downloading the full image. When opening an original, the transfer status shows downloaded megabytes and a percentage when the total is known. The external app starts after the download finishes. Downloads are cached in a private temporary directory until normal exit. External opening uses xdg-open on Linux or open on macOS for supported images, audio, video, PDF and plain text. Only open files you trust.
+Photo previews request a smaller Telegram image when available. Some previews require downloading the full image. When opening an original, the transfer status shows downloaded megabytes and a percentage when the total is known. For full downloads, the external app starts after the download finishes. Downloads are cached in a private temporary directory until normal exit. External opening uses xdg-open on Linux or open on macOS for supported images, audio, video, PDF and plain text. Only open files you trust.
+
+## Video streaming
+
+Select a video and press **Ctrl+O** or type `:open`. TeleLog tries mpv, VLC, Celluloid or gst-play-1.0 on Linux. If a player is unavailable, TeleLog downloads the video before opening it. Type `:download` in the feed to force a full temporary download and open it with the default desktop app.
+
+The player reads from a temporary HTTP address on 127.0.0.1. TeleLog requests Telegram data in 128 KiB blocks and supports HTTP byte ranges for seeking. Playback may buffer on slow connections. If no video data reaches the player within 20 seconds of launch, the stream closes. The gst-play fallback uses a basic video window without interactive keyboard controls. Closing the player stops its requests. The address stays valid until another stream starts or you quit TeleLog. Keep the client running during playback.
 
 ## Single-post reader
 

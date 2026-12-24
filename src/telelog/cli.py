@@ -24,7 +24,7 @@ from .shortcuts import ACTIONS, bindings, key_label
 from .startup import Start, load_start, save_start
 from .telegram import Telegram, client_for_user
 
-HELP = ":preview  :open  :keys  :bind ACTION KEY  :unbind ACTION  :resetkeys  :set brand|hints|prompt|remember on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :folder N  :ls  :use <номер или имя>  :more  :mode docker|minimal|spring|json  :q  •  :: для текста с двоеточием"
+HELP = ":download  :preview  :open  :keys  :bind ACTION KEY  :unbind ACTION  :resetkeys  :set brand|hints|prompt|remember on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :folder N  :ls  :use <номер или имя>  :more  :mode docker|minimal|spring|json  :q  •  :: для текста с двоеточием"
 
 
 class CommandInput(Input):
@@ -452,7 +452,7 @@ class TeleLog(App):
 
         self.push_screen(Gallery(items, download), restore)
 
-    def open_item(self, item):
+    def open_item(self, item, *, stream=True):
         if not item.suffix:
             self.notify("Этот формат не поддерживается", severity="warning")
             return
@@ -470,6 +470,18 @@ class TeleLog(App):
 
         async def launch():
             try:
+                if stream and item.kind == "VIDEO" and self.remote:
+                    self.update_transfer("Запуск потока…")
+
+                    def report_error():
+                        self.notify(
+                            "Поток прерван. Для полной загрузки используйте :download",
+                            severity="warning",
+                        )
+
+                    if await self.remote.stream_video(name, item, report_error):
+                        return
+                    self.notify("Плеер недоступен. Загружаю видео целиком")
                 path = await self.download_item(
                     name, item, False, self.download_progress
                 )
@@ -485,10 +497,10 @@ class TeleLog(App):
 
         self.run_worker(launch(), group="external")
 
-    def action_external(self):
+    def action_external(self, *, stream=True):
         items = self.selected_items()
         if items:
-            self.open_item(items[0])
+            self.open_item(items[0], stream=stream)
         else:
             self.notify("В этом посте нет доступных вложений")
 
@@ -882,7 +894,7 @@ class TeleLog(App):
             else:
                 self.action_reader()
             return
-        if self.reading is not None and value not in (":preview", ":open"):
+        if self.reading is not None and value not in (":preview", ":open", ":download"):
             self.close_reader()
         event.input.value = ""
         if not value:
@@ -914,6 +926,8 @@ class TeleLog(App):
         match value.split():
             case [":preview"]:
                 self.action_preview()
+            case [":download"]:
+                self.action_external(stream=False)
             case [":open"]:
                 self.action_external()
             case [":keys"]:
@@ -1023,7 +1037,10 @@ async def live_session(mode, start, scheme, prefs):
         remember()
         remote = Telegram(client)
         await remote.dialogs()
-        await TeleLog(mode, remote, start, scheme, prefs).run_async()
+        try:
+            await TeleLog(mode, remote, start, scheme, prefs).run_async()
+        finally:
+            await remote.stop_video()
     finally:
         await client.disconnect()
 
