@@ -1,0 +1,73 @@
+import re
+
+# Only these actions can be invoked from a user-supplied binding.
+ACTIONS = {
+    "browse": ("browse", "f1,left"),
+    "back": ("close_list", "escape"),
+    "up": ("move(-1)", "up"),
+    "down": ("move(1)", "down"),
+    "page_up": ("up_page", "pageup"),
+    "page_down": ("down_page", "pagedown"),
+    "prev_mode": ("previous", "f2"),
+    "next_mode": ("next", "f3"),
+    "next_chat": ("chat", "f4"),
+    "prev_chat": ("previous_chat", "shift+f4"),
+    "prev_folder": ("folder(-1)", "f5"),
+    "next_folder": ("folder(1)", "f6"),
+    "compact": ("compact", "f7"),
+    "expand": ("expand", "f8"),
+    "reader": ("reader", "f9"),
+}
+
+
+def bindings(overrides):
+    if not isinstance(overrides, dict) or overrides.keys() - ACTIONS.keys():
+        raise ValueError("Неизвестное действие. См. :keys")
+    result = {}
+    for name, (_, default) in ACTIONS.items():
+        value = overrides.get(name, default)
+        if not isinstance(value, str):
+            raise TypeError("Ожидается строка клавиш")
+        if not value:
+            continue
+        for key in value.lower().split(","):
+            key = key.strip()
+            if (
+                not re.fullmatch(
+                    r"(?:(?:ctrl|shift|alt)\+)*(?:f(?:[1-9]|1[0-9]|2[0-4])|left|right|up|down|pageup|pagedown|home|end|escape|[a-z0-9])",
+                    key,
+                )
+                or len(key) == 1
+                or key in {"ctrl+c", "ctrl+q", "ctrl+p", "ctrl+i", "ctrl+m", "ctrl+j"}
+            ):
+                raise ValueError(f"Недоступная клавиша {key}. См. README")
+            parts = key.split("+")
+            if len(set(parts)) != len(parts) or (
+                len(parts[-1]) == 1 and parts[:-1] == ["shift"]
+            ):
+                raise ValueError(f"Недоступное сочетание {key}")
+            key = "+".join([*sorted(parts[:-1]), parts[-1]])
+            if key in result:
+                raise ValueError(
+                    f"{key} уже назначено. Конфликт {result[key]} и {name}"
+                )
+            result[key] = name
+    return result
+
+
+LABELS = {
+    "left": "←",
+    "right": "→",
+    "up": "↑",
+    "down": "↓",
+    "escape": "Esc",
+    "pageup": "PgUp",
+    "pagedown": "PgDn",
+}
+
+
+def key_label(mapping, name):
+    return (
+        "/".join(LABELS.get(k, k.upper()) for k, v in mapping.items() if v == name)
+        or "—"
+    )

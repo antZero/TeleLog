@@ -152,6 +152,12 @@ def test_reader():
             y = view.scroll_y
             content = app.query_one("#messages", Static)
             await pilot.press("enter")
+            assert (
+                app.expanded and app.reading is None and body in content.content.plain
+            )
+            await pilot.press("enter")
+            assert not app.expanded and app.reading is None
+            await pilot.press("f9")
             assert content.content.plain == body and view.scroll_y == 0
             await pilot.press("pagedown")
             await pilot.pause(0.3)

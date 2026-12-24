@@ -5,7 +5,7 @@ from dataclasses import replace
 from datetime import datetime
 from getpass import getpass
 from pathlib import Path
-from typing import Annotated, ClassVar
+from typing import Annotated
 
 import typer
 from rich.text import Text
@@ -18,19 +18,21 @@ from .colors import PALETTES, Scheme, load_scheme, save_scheme
 from .model import Message, demo_chats
 from .modes import Mode, preview, render
 from .preferences import Preferences
+from .shortcuts import ACTIONS, bindings, key_label
 from .startup import Start, load_start, save_start
 from .telegram import Telegram, client_for_user
 
-HINT = "↑↓ пост  Enter читать  F1/← чаты  F2/F3 режим  F4 следующий чат  F5/F6 папки  F7 компактно  :help  :q"
-HELP = ":set brand|hints|prompt|remember on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :folder N  :ls  :use <номер или имя>  :more  :mode docker|minimal|spring|json  :q  •  :: для текста с двоеточием"
+HELP = ":keys  :bind ACTION KEY  :unbind ACTION  :resetkeys  :set brand|hints|prompt|remember on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :folder N  :ls  :use <номер или имя>  :more  :mode docker|minimal|spring|json  :q  •  :: для текста с двоеточием"
 
 
 class CommandInput(Input):
-    def action_cursor_left(self):
-        if self.value:
-            super().action_cursor_left()
-        else:
-            self.app.action_browse()
+    async def on_key(self, event):
+        name = self.app.shortcuts.get(event.key)
+        if not name or (self.value and event.key in ("left", "right")):
+            return
+        event.stop()
+        event.prevent_default()
+        await self.app.run_action(ACTIONS[name][0])
 
 
 class History(VerticalScroll, can_focus=False):
@@ -62,21 +64,6 @@ class TeleLog(App):
         scrollbar-background-hover: #000000; scrollbar-color-hover: #555555;
     }
     """
-    BINDINGS: ClassVar = [
-        ("f7", "compact", ""),
-        ("f8", "expand", ""),
-        ("f1", "browse", ""),
-        ("up", "move(-1)", ""),
-        ("down", "move(1)", ""),
-        ("escape", "close_list", ""),
-        ("f2", "previous", ""),
-        ("f3", "next", ""),
-        ("f5", "folder(-1)", ""),
-        ("f6", "folder(1)", ""),
-        ("f4", "chat", ""),
-        ("pageup", "up_page", ""),
-        ("pagedown", "down_page", ""),
-    ]
 
     def __init__(
         self,
@@ -88,6 +75,7 @@ class TeleLog(App):
     ):
         super().__init__()
         self.prefs = prefs or Preferences()
+        self.shortcuts = bindings(self.prefs.shortcuts)
         self.keys = (
             {name: str(peer) for peer, name in remote.names.items()} if remote else {}
         )
@@ -153,11 +141,33 @@ class TeleLog(App):
             self.query_one(Input).placeholder = self.placeholder
             self.redraw_chat()
 
+    def key(self, name):
+        return key_label(self.shortcuts, name)
+
+    def hint(self, template):
+        return template.format_map({name: self.key(name) for name in ACTIONS})
+
+    def bind_shortcut(self, name, keys):
+        overrides = self.prefs.shortcuts | {name: keys.lower()}
+        try:
+            self.shortcuts = bindings(overrides)
+        except ValueError as exc:
+            self.query_one("#hint", Static).update(str(exc))
+            return
+        self.prefs.shortcuts = overrides
+        self.persist()
+        self.refresh_view()
+
+    def chat_hint(self):
+        return self.hint(
+            "{up}{down} пост  Enter читать  {browse} чаты  {prev_mode}/{next_mode} режим  {next_chat} следующий чат  {prev_folder}/{next_folder} папки  {compact} компактно  :keys  :q"
+        )
+
     def compose(self) -> ComposeResult:
         yield Static(id="bar", markup=False)
         with History(id="history"):
             yield Static(id="messages", markup=False)
-        yield Static(HINT, id="hint", markup=False)
+        yield Static(self.chat_hint(), id="hint", markup=False)
         with Horizontal(id="command"):
             yield Static("❯", id="prompt")
             yield CommandInput(placeholder=self.placeholder)
@@ -367,7 +377,12 @@ class TeleLog(App):
     def action_browse(self):
         self.show_list(overview=self.listing == "chats")
 
-    def open_reader(self):
+    def action_reader(self):
+        if self.listing:
+            return
+        if self.reading is not None:
+            self.close_reader()
+            return
         rows = self.chats[self.current]
         if not rows or self.current in self.loading:
             return
@@ -386,7 +401,9 @@ class TeleLog(App):
         )
         self.query_one("#messages", Static).update(Text(post.body))
         self.query_one("#hint", Static).update(
-            "↑↓ пост   PgUp/PgDn прокрутка   Esc назад"
+            self.hint(
+                "{up}{down} пост   {page_up}/{page_down} прокрутка   {back} назад"
+            )
         )
         self.query_one(History).scroll_home(animate=False)
 
@@ -421,7 +438,9 @@ class TeleLog(App):
             return
         if self.style_mode == Mode.json:
             self.query_one("#hint", Static).update(
-                "JSON всегда выводится полностью. F2/F3 сменить формат"
+                self.hint(
+                    "JSON всегда выводится полностью. {prev_mode}/{next_mode} сменить формат"
+                )
             )
             return
         self.compact = not self.compact
@@ -559,7 +578,9 @@ class TeleLog(App):
         self.query_one("#messages", Static).update(lines)
         self.query_one("#hint", Static).display = self.prefs.hints
         self.query_one("#hint", Static).update(
-            "↑↓ выбор   Enter открыть   F1 чаты/папки   F5/F6 папки   Esc назад"
+            self.hint(
+                "{up}{down} выбор   Enter открыть   {browse} чаты/папки   {prev_folder}/{next_folder} папки   {back} назад"
+            )
         )
         if reset:
             self.query_one(VerticalScroll).scroll_home(animate=False)
@@ -580,7 +601,7 @@ class TeleLog(App):
         status = "LIVE" if self.remote else "DEMO"
         rows = self.chats.get(self.current, [])
         if self.compact_view:
-            status += " · F7"
+            status += " · " + self.key("compact")
         prefix = (
             f"TeleLog  /  {status}   •   "
             if self.prefs.brand or not self.remote
@@ -613,7 +634,7 @@ class TeleLog(App):
             ):
                 message = replace(message, sender=alias)
             lines.append(render(message, title, self.style_mode, self.palette))
-        hint = HINT
+        hint = self.chat_hint()
         width = max(4, view.scrollable_content_region.width or self.size.width - 4)
         selected = rows.index(self.post) if self.post in rows else len(rows) - 1
         if self.compact_view and rows:
@@ -624,9 +645,11 @@ class TeleLog(App):
                 for i, line in enumerate(lines)
             ]
             hint = (
-                "↑↓ пост   Enter читать   F8 "
+                self.hint("{up}{down} пост   Enter/{expand} ")
                 + ("свернуть" if self.expanded else "раскрыть")
-                + "   F7 обычный вид   PgUp/PgDn прокрутка"
+                + self.hint(
+                    "   {reader} читать   {compact} обычный вид   {page_up}/{page_down} прокрутка"
+                )
             )
         if self.boundary and self.style_mode != Mode.json:
             last, count = self.boundary
@@ -707,6 +730,15 @@ class TeleLog(App):
 
         self.load_history()
 
+    def action_previous_chat(self):
+        names = self.folders[self.folder][1]
+        if names:
+            self.switch(
+                names[names.index(self.current) - 1]
+                if self.current in names
+                else names[-1]
+            )
+
     def action_chat(self):
         names = self.folders[self.folder][1]
         if names:
@@ -728,10 +760,10 @@ class TeleLog(App):
                     self.switch(key)
             return
         if not value and not self.listing:
-            if self.reading is None:
-                self.open_reader()
+            if self.compact_view and self.reading is None:
+                self.action_expand()
             else:
-                self.close_reader()
+                self.action_reader()
             return
         if self.reading is not None:
             self.close_reader()
@@ -763,6 +795,20 @@ class TeleLog(App):
             self.redraw_chat()
             return
         match value.split():
+            case [":keys"]:
+                hint.update(
+                    "   ".join(f"{name} {self.key(name)}" for name in ACTIONS)
+                    + "   •   :bind ACTION KEY   :unbind ACTION   :resetkeys"
+                )
+            case [":bind", name, keys]:
+                self.bind_shortcut(name, keys)
+            case [":unbind", name]:
+                self.bind_shortcut(name, "")
+            case [":resetkeys"]:
+                self.prefs.shortcuts = {}
+                self.shortcuts = bindings({})
+                self.persist()
+                self.refresh_view()
             case [":set", key, state] if key in (
                 "brand",
                 "prompt",

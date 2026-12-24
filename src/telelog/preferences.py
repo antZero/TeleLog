@@ -4,6 +4,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from .modes import Mode
+from .shortcuts import bindings
 
 
 @dataclass
@@ -15,6 +16,7 @@ class Preferences:
     mode: Mode = Mode.docker
     compact: bool = False
     aliases: dict[str, str] = field(default_factory=dict)
+    shortcuts: dict[str, str] = field(default_factory=dict)
 
     @staticmethod
     def path():
@@ -29,6 +31,7 @@ class Preferences:
         if not isinstance(data, dict):
             raise TypeError
         prefs = cls(**data)
+        bindings(prefs.shortcuts)
         prefs.mode = Mode(prefs.mode)
         if any(
             type(v) is not bool

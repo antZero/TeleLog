@@ -51,6 +51,7 @@ The setting is stored in `~/.config/telelog/start`. Override it for one launch w
 | Enter in a list | Open the highlighted chat or folder |
 | Esc | Close the list and return to your draft |
 | F2 / F3 | Switch to the previous or next display format |
+| Shift+F4 | Open the previous chat in the current folder |
 | F4 | Open the next chat in the current folder |
 | F5 / F6 | Switch to the previous or next folder |
 | `:folders` | List folders |
@@ -65,6 +66,24 @@ The setting is stored in `~/.config/telelog/start`. Override it for one launch w
 | Enter | Send a message or run a command |
 | `::example` | Send a message starting with a literal colon |
 | `:help` / `:q` | Show help or quit |
+
+## Custom keyboard shortcuts
+
+Run `:keys` to see the current assignments. Changes take effect immediately and are saved under `shortcuts` in `~/.config/telelog/config.json`.
+
+| Command | Effect |
+| --- | --- |
+| `:bind next_chat ctrl+n,f10` | Replace F4 with two alternatives, Ctrl+N and F10 |
+| `:bind prev_chat ctrl+b` | Replace Shift+F4 with Ctrl+B |
+| `:bind reader ctrl+r` | Open or close the single-post reader with Ctrl+R |
+| `:unbind compact` | Remove the shortcut for compact view. The command `:compact` still works |
+| `:resetkeys` | Restore all default shortcuts without changing other settings |
+
+Actions include `browse`, `back`, `up`, `down`, `page_up`, `page_down`, `prev_mode`, `next_mode`, `prev_chat`, `next_chat`, `prev_folder`, `next_folder`, `compact`, `expand` and `reader`.
+
+Use F1–F24, arrows, PageUp, PageDown, Home, End or Escape. Combine keys with `ctrl+`, `shift+` or `alt+`. Letters and digits require Ctrl or Alt. Enter stays reserved for input and selection. Left and Right move the cursor when the input contains text. Custom combinations may override text editing shortcuts. Some terminals intercept combinations or send identical codes for different keys.
+
+Unbind an occupied key before reassigning it. Separate alternate keys with commas and no spaces. To edit the file directly, close TeleLog and add a field such as `"shortcuts": {"next_chat": "ctrl+n,f10", "prev_chat": "ctrl+b"}`. An empty string disables an action's shortcuts.
 
 ## Display preferences
 
@@ -95,13 +114,13 @@ TeleLog remembers your choice in `~/.config/telelog/theme`. For a one-time overr
 
 ## Single-post reader
 
-Press **Enter** with an empty input in either full or compact view to read the selected post by itself. Use **↑** and **↓** to move between loaded posts and **PgUp** and **PgDn** to scroll through a long post. **Esc** returns to the original selection and scroll position. Incoming messages do not interrupt reading. Enter with text in the input still sends the message.
+Press **F9** in either view or **Enter** with an empty input in full view to read the selected post by itself. Use **↑** and **↓** to move between loaded posts and **PgUp** and **PgDn** to scroll through a long post. **Esc** returns to the original selection and scroll position. Incoming messages do not interrupt reading. Enter with text in the input still sends the message.
 
 ## Compact reading
 
 Press **F7** or type `:compact` in a chat to limit each post to three terminal lines. An ellipsis marks a truncated post. The newest post is selected initially.
 
-Use **↑** and **↓** to select a post. Press **F8** to expand or collapse it. Moving to another post collapses the previous one. Press **F7** again to return to the full view. JSON always shows the complete message.
+Use **↑** and **↓** to select a post. Press **F8** or **Enter** with an empty input to expand or collapse it in place. Moving to another post collapses the previous one. Press **F7** again to return to the full view. JSON always shows the complete message.
 
 ## Reading and scrolling
 
