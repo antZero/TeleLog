@@ -48,6 +48,7 @@ def convert(raw):
         sender,
         raw.raw_text or ("[вложение]" if raw.media else "[событие]"),
         raw.id,
+        getattr(raw, "sender_id", None),
     )
 
 

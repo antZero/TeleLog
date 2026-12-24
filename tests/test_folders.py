@@ -107,3 +107,42 @@ def test_long_list():
             assert app.selection < len(app.folders) - 1
 
     asyncio.run(session())
+
+
+def test_input_survives_clicks_and_folder_exit():
+    async def session():
+        app = TeleLog()
+        async with app.run_test() as pilot:
+            field = app.query_one(Input)
+            await pilot.press("f6")
+            await pilot.click("#messages")
+            await pilot.press("c")
+            assert field.value == "c" and app.matches == ["backend", "coffee"]
+            await pilot.press("escape")
+            assert not app.listing and not field.value
+            await pilot.click("#history", offset=(1, 12))
+            await pilot.press("f1", "f1", "enter", "tab", "a")
+            assert app.focused is field and field.value == "a"
+            field.value = ":folder 0"
+            await pilot.press("enter", "escape", "x")
+            assert app.folder == 0 and not app.listing and field.value == "x"
+
+    asyncio.run(session())
+
+
+def test_left_arrow_with_empty_input():
+    async def session():
+        app = TeleLog()
+        async with app.run_test() as pilot:
+            field = app.query_one(Input)
+            await pilot.press("a", "b", "left")
+            assert field.cursor_position == 1 and not app.listing
+            field.value = ""
+            await pilot.press("left")
+            assert app.listing == "chats"
+            await pilot.press("left")
+            assert app.listing == "folders"
+            await pilot.press("a", "left")
+            assert field.cursor_position == 0 and app.listing == "folders"
+
+    asyncio.run(session())

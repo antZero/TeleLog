@@ -25,7 +25,19 @@ uv run telelog --demo --mode spring
 1. Get your own `api_id` and `api_hash` from [Telegram API development tools](https://my.telegram.org/apps).
 2. Run `uv run telelog --live`.
 3. Enter your API credentials, phone number in international format, Telegram login code, and two-step verification password if prompted. Hidden input fields show no characters as you type.
-4. TeleLog opens **Saved Messages** first. Try sending a message to yourself, then type `:ls` and use `:use 1` to open the first numbered chat. Use `:use saved` to return.
+4. Choose a folder with the arrow keys and press Enter. Select a chat and press Enter again. To try sending a message to yourself, type `:use saved`.
+
+## Choose a startup screen
+
+Live mode opens the folder list by default. TeleLog waits until you open a chat before requesting its message history. Before you open your first chat, Esc returns to the folder list.
+
+| In-app command | Screen on future live launches |
+| --- | --- |
+| `:start folders` | Folder list (default) |
+| `:start chats` | All chats |
+| `:start saved` | Saved Messages |
+
+The setting is stored in `~/.config/telelog/start`. Override it for one launch with `uv run telelog --live --start chats`. The demo starts in the backend chat unless you pass `--start`.
 
 **In live mode, pressing Enter in a chat sends your message to Telegram.** Check the recipient in the top bar before sending.
 
@@ -33,7 +45,7 @@ uv run telelog --demo --mode spring
 
 | Key or command | Action |
 | --- | --- |
-| F1 | Open the chat list, then toggle between chats and folders |
+| F1 or ← (when the input is empty) | Open the chat list, then toggle between chats and folders |
 | ↑ / ↓ or PgUp / PgDn in a list | Move by one item or one page |
 | Type in a list | Filter names as you type, ignoring case. Chat searches stay within the current folder |
 | Enter in a list | Open the highlighted chat or folder |
@@ -53,6 +65,39 @@ uv run telelog --demo --mode spring
 | Enter | Send a message or run a command |
 | `::example` | Send a message starting with a literal colon |
 | `:help` / `:q` | Show help or quit |
+
+## Display preferences
+
+Use these commands in TeleLog. Replace `on` with `off` or vice versa to reverse a setting.
+
+| Command | Effect |
+| --- | --- |
+| `:set brand on` | Restore the TeleLog and LIVE labels in the header |
+| `:set hints off` | Hide the keyboard shortcut row. Use `:help` to see commands |
+| `:set prompt off` | Replace the default ❯ with a descriptive placeholder |
+| `:set remember off` | Start with the default format and full posts instead of restoring your last view |
+| `:alias backend` | Give the open chat a local display name. Search for the alias in the chat list |
+| `:unalias` | Restore the original name of the open chat |
+
+TeleLog saves these settings in `~/.config/telelog/config.json`. By default, changes made with F2, F3, F7, `:mode` and `:compact` persist across launches. The `--mode` flag overrides the saved format for one launch. Live aliases follow Telegram peer IDs across changes in chat order. They do not change message text or the names of individual group participants.
+
+## Color themes
+
+Type `:theme` to see the active theme. Change it from any chat or list.
+
+| Command | Appearance |
+| --- | --- |
+| `:theme terminal` | Black background, muted accents and gray controls (default) |
+| `:theme mono` | Grayscale text and selection on black |
+| `:theme classic` | Original dark blue interface with bright accents |
+
+TeleLog remembers your choice in `~/.config/telelog/theme`. For a one-time override, run `uv run telelog --live --theme mono`. Themes work independently of message formats and compact reading.
+
+## Compact reading
+
+Press **F7** or type `:compact` in a chat to limit each post to three terminal lines. An ellipsis marks a truncated post. The newest post is selected initially.
+
+Use **↑** and **↓** to select a post. Press **F8** to expand or collapse it. Moving to another post collapses the previous one. Press **F7** again to return to the full view. JSON always shows the complete message.
 
 ## Live mode limitations
 

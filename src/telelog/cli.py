@@ -1,6 +1,7 @@
 import asyncio
 import os
 import sys
+from dataclasses import replace
 from datetime import datetime
 from getpass import getpass
 from pathlib import Path
@@ -13,24 +14,51 @@ from textual.app import App, ComposeResult
 from textual.containers import VerticalScroll
 from textual.widgets import Input, Static
 
+from .colors import PALETTES, Scheme, load_scheme, save_scheme
 from .model import Message, demo_chats
-from .modes import Mode, render
+from .modes import Mode, preview, render
+from .preferences import Preferences
+from .startup import Start, load_start, save_start
 from .telegram import Telegram, client_for_user
 
-HINT = "F1 чаты   F2/F3 режим   F4 чат   F5/F6 папки   PgUp/PgDn история   :help   :q"
-HELP = ":folders  :folder N  :ls  :use <номер или имя>  :more  :mode docker|minimal|spring|json  :q  •  :: для текста с двоеточием"
+HINT = "F1/← чаты  F2/F3 режим  F4 следующий чат  F5/F6 папки  F7 компактно  :help  :q"
+HELP = ":set brand|hints|prompt|remember on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :folder N  :ls  :use <номер или имя>  :more  :mode docker|minimal|spring|json  :q  •  :: для текста с двоеточием"
+
+
+class CommandInput(Input):
+    def action_cursor_left(self):
+        if self.value:
+            super().action_cursor_left()
+        else:
+            self.app.action_browse()
+
+
+class History(VerticalScroll, can_focus=False):
+    """Keep keyboard input in the command field while scrolling."""
 
 
 class TeleLog(App):
     CSS = """
     Screen { background: #10161e; }
     #bar { background: #193347; color: #a4e9ef; padding: 0 1; }
-    #history { height: 1fr; padding: 1; }
+    #history { height: 1fr; padding: 1; scrollbar-gutter: stable; }
     #hint { color: #99aebf; padding: 0 1; }
     Input { border: none; height: 1; background: #192633; }
     Input:focus { border: none; }
+    Screen.quiet { background: #000000; color: #c1c1c1; background-tint: transparent; }
+    Screen.quiet #bar, Screen.quiet #hint { background: #000000; color: #929292; }
+    Screen.quiet Input, Screen.quiet Input:focus {
+        background: #000000; color: #c1c1c1; background-tint: transparent;
+    }
+    Screen.quiet Input > .input--placeholder { color: #818181; }
+    Screen.quiet #history {
+        scrollbar-background: #000000; scrollbar-color: #333333;
+        scrollbar-background-hover: #000000; scrollbar-color-hover: #555555;
+    }
     """
     BINDINGS: ClassVar = [
+        ("f7", "compact", ""),
+        ("f8", "expand", ""),
         ("f1", "browse", ""),
         ("up", "move(-1)", ""),
         ("down", "move(1)", ""),
@@ -44,8 +72,20 @@ class TeleLog(App):
         ("pagedown", "down_page", ""),
     ]
 
-    def __init__(self, mode: Mode = Mode.docker, remote: Telegram | None = None):
+    def __init__(
+        self,
+        mode: Mode | None = None,
+        remote: Telegram | None = None,
+        start: Start | None = None,
+        scheme: Scheme = Scheme.terminal,
+        prefs: Preferences | None = None,
+    ):
         super().__init__()
+        self.prefs = prefs or Preferences()
+        self.keys = (
+            {name: str(peer) for peer, name in remote.names.items()} if remote else {}
+        )
+        self.scheme = scheme
         self.remote = remote
         self.chats = {name: [] for name in remote.peers} if remote else demo_chats()
         self.folders = (
@@ -61,22 +101,68 @@ class TeleLog(App):
         self.numbers = {name: str(i) for i, name in enumerate(self.chats)}
         self.loaded = set()
         self.listing = False
-        self.current = next(iter(self.chats))
-        self.style_mode = mode
+        self.start_screen = start
+        self.current = (
+            next(iter(self.chats))
+            if start is None
+            else ("saved" if start == Start.saved else None)
+        )
+        self.style_mode = mode or (
+            self.prefs.mode if self.prefs.remember else Mode.docker
+        )
         self.drafts = {}
+        self.compact = self.prefs.compact and self.prefs.remember
+        self.post = None
+        self.expanded = False
+
+    @property
+    def placeholder(self):
+        return "❯" if self.prefs.prompt else "Сообщение или :команда"
+
+    def chat_key(self, name):
+        if self.remote and name == "saved":
+            return "saved"
+        return self.keys[name] if self.remote else f"demo:{name}"
+
+    def alias(self, name):
+        return self.prefs.aliases.get(self.chat_key(name))
+
+    def persist(self):
+        try:
+            self.prefs.save()
+        except OSError:
+            self.notify("Не удалось сохранить настройки", severity="error")
+
+    def refresh_view(self):
+        if self.listing:
+            self.show_list(overview=self.listing == "folders")
+        else:
+            self.query_one(Input).placeholder = self.placeholder
+            self.redraw_chat()
 
     def compose(self) -> ComposeResult:
         yield Static(id="bar", markup=False)
-        with VerticalScroll(id="history"):
+        with History(id="history"):
             yield Static(id="messages", markup=False)
         yield Static(HINT, id="hint", markup=False)
-        yield Input(placeholder="Сообщение или :команда")
+        yield CommandInput(placeholder=self.placeholder)
+
+    @property
+    def palette(self):
+        return PALETTES[self.scheme]
+
+    def apply_scheme(self):
+        self.screen.set_class(self.scheme != Scheme.classic, "quiet")
 
     def on_mount(self):
+        self.apply_scheme()
         self.query_one(Input).focus()
-        self.redraw_chat()
         if self.remote:
             self.listener = self.remote.listen(self.receive)
+        if self.current is None:
+            self.show_list(overview=self.start_screen == Start.folders)
+        else:
+            self.redraw_chat()
             self.load_history()
 
     def on_unmount(self):
@@ -95,7 +181,7 @@ class TeleLog(App):
         if self.listing == "chats" and name in self.folders[self.folder][1]:
             self.show_list(reset=False)
         elif not self.listing and name == self.current:
-            self.redraw_chat()
+            self.redraw_chat(incoming=True)
 
     def load_history(self, older=False):
         name = self.current
@@ -131,10 +217,55 @@ class TeleLog(App):
         self.show_list(overview=self.listing == "chats")
 
     def action_close_list(self):
-        if self.listing:
+        self.query_one(Input).focus()
+        if self.current is None:
+            self.show_list(overview=True)
+        elif self.listing:
             self.redraw_chat()
 
+    @property
+    def compact_view(self):
+        return self.compact and self.style_mode != Mode.json and not self.listing
+
+    def action_compact(self):
+        if self.listing:
+            return
+        if self.style_mode == Mode.json:
+            self.query_one("#hint", Static).update(
+                "JSON всегда выводится полностью. F2/F3 сменить формат"
+            )
+            return
+        self.compact = not self.compact
+        if self.prefs.remember:
+            self.prefs.compact = self.compact
+            self.persist()
+        self.post = None
+        self.expanded = False
+        self.redraw_chat()
+
+    def action_expand(self):
+        rows = self.chats.get(self.current, [])
+        if self.compact_view and rows:
+            self.expanded = not self.expanded
+            if self.post is None:
+                self.post = rows[-1]
+            if not self.expanded and self.post == rows[-1]:
+                self.post = None
+            self.redraw_chat()
+
+    def on_resize(self):
+        if self.compact_view:
+            self.call_after_refresh(self.redraw_chat)
+
     def action_move(self, step):
+        rows = self.chats.get(self.current, [])
+        if self.compact_view and rows:
+            index = rows.index(self.post) if self.post in rows else len(rows) - 1
+            target = max(0, min(len(rows) - 1, index + step))
+            self.post = rows[target] if target < len(rows) - 1 else None
+            self.expanded = False
+            self.redraw_chat()
+            return
         if self.listing and self.matches:
             self.selection = (self.selection + step) % len(self.matches)
             self.show_list(reset=False, overview=self.listing == "folders")
@@ -161,12 +292,15 @@ class TeleLog(App):
         return "" if value.startswith(":") else value.casefold()
 
     def show_list(self, reset=True, overview=False):
+        self.query_one(Input).focus()
         field = self.query_one(Input)
         if reset:
-            if not self.listing:
+            if not self.listing and self.current is not None:
                 self.drafts[self.current] = field.value
             field.value = ""
-            field.placeholder = "Поиск по названию или :команда"
+            field.placeholder = (
+                "❯" if self.prefs.prompt else "Поиск по названию или :команда"
+            )
         self.listing = "folders" if overview else "chats"
         title, names = self.folders[self.folder]
         unread = self.remote.unread if self.remote else {}
@@ -179,7 +313,7 @@ class TeleLog(App):
         else:
             header = f"{self.folder} · {title}"
             for name in names:
-                label = (
+                label = self.alias(name) or (
                     name.partition(" · ")[2]
                     if self.remote and name != "saved"
                     else name
@@ -198,20 +332,24 @@ class TeleLog(App):
         for index, (key, label, count) in enumerate(rows):
             selected = index == self.selection
             number = key if overview else self.numbers[key]
-            line = Text(f"{'›' if selected else ' '} {number:>3}  ", "cyan")
-            line.append(f"{count:>7}   ", "yellow")
+            line = Text(
+                f"{'›' if selected else ' '} {number:>3}  ", self.palette.accent
+            )
+            line.append(f"{count:>7}   ", self.palette.sender)
             line.append(label, "bold" if count else "default")
             line.truncate(max(1, self.size.width - 5), overflow="ellipsis")
             if selected:
-                line.stylize("bold on #21475d")
+                line.stylize(f"bold on {self.palette.selection}")
             lines.append(line)
             lines.append("\n")
         if not rows:
             lines.append(
                 "Совпадений нет" if self.last_query else "В папке нет чатов", "dim"
             )
-        self.query_one("#bar", Static).update(f"TeleLog  /  {header}   •   {len(rows)}")
+        prefix = "TeleLog  /  " if self.prefs.brand else ""
+        self.query_one("#bar", Static).update(f"{prefix}{header}   •   {len(rows)}")
         self.query_one("#messages", Static).update(lines)
+        self.query_one("#hint", Static).display = self.prefs.hints
         self.query_one("#hint", Static).update(
             "↑↓ выбор   Enter открыть   F1 чаты/папки   F5/F6 папки   Esc назад"
         )
@@ -219,26 +357,79 @@ class TeleLog(App):
             self.query_one(VerticalScroll).scroll_home(animate=False)
             self.call_after_refresh(self.follow_selection)
 
-    def redraw_chat(self):
+    def redraw_chat(self, *, incoming=False):
+        if self.current is None:
+            return
         if self.listing:
             field = self.query_one(Input)
-            field.placeholder = "Сообщение или :команда"
+            field.placeholder = self.placeholder
             field.value = self.drafts.get(self.current, "")
             field.cursor_position = len(field.value)
         self.listing = False
         status = "LIVE" if self.remote else "DEMO"
-        rows = self.chats[self.current]
-        self.query_one("#bar", Static).update(
-            f"TeleLog  /  {status}   •   {self.current}   /   {self.style_mode.value}   •   {len(rows)}"
+        rows = self.chats.get(self.current, [])
+        if self.compact_view:
+            status += " · F7"
+        prefix = (
+            f"TeleLog  /  {status}   •   "
+            if self.prefs.brand or not self.remote
+            else ""
         )
-        lines = Text("\n").join(render(m, self.current, self.style_mode) for m in rows)
-        self.query_one("#messages", Static).update(lines)
-        self.query_one(VerticalScroll).scroll_end(animate=False)
-        self.query_one("#hint", Static).update(HINT)
+        alias = self.alias(self.current)
+        title = alias or self.current
+        self.query_one("#bar", Static).update(
+            f"{prefix}{title}   /   {self.style_mode.value}   •   {len(rows)}"
+        )
+        view = self.query_one(VerticalScroll)
+        lines = []
+        for message in rows:
+            if (
+                alias
+                and message.sender != "me"
+                and (
+                    str(message.sender_id) == self.chat_key(self.current)
+                    or message.sender == self.current.partition(" · ")[2]
+                )
+            ):
+                message = replace(message, sender=alias)
+            lines.append(render(message, title, self.style_mode, self.palette))
+        hint = HINT
+        if self.compact_view and rows:
+            width = max(4, view.scrollable_content_region.width or self.size.width - 4)
+            selected = rows.index(self.post) if self.post in rows else len(rows) - 1
+            lines = [
+                line
+                if i == selected and self.expanded
+                else preview(line, width, self.palette)
+                for i, line in enumerate(lines)
+            ]
+            lines[selected].stylize(f"on {self.palette.post}")
+            hint = (
+                "↑↓ пост   F8 "
+                + ("свернуть" if self.expanded else "раскрыть")
+                + "   F7 обычный вид   PgUp/PgDn прокрутка"
+            )
+            if self.post is not None and not incoming:
+                y = sum(
+                    len(line.wrap(self.console, width)) + 1 for line in lines[:selected]
+                )
+                self.call_after_refresh(view.scroll_to, y=y, animate=False)
+        separator = Text("\n\n" if self.compact_view else "\n")
+        self.query_one("#messages", Static).update(separator.join(lines))
+        if not self.compact_view or self.post is None:
+            view.scroll_end(animate=False)
+        self.query_one("#hint", Static).display = self.prefs.hints
+        self.query_one("#hint", Static).update(hint)
 
     def cycle(self, step):
         modes = list(Mode)
-        self.style_mode = modes[(modes.index(self.style_mode) + step) % len(modes)]
+        self.set_mode(modes[(modes.index(self.style_mode) + step) % len(modes)])
+
+    def set_mode(self, mode):
+        self.style_mode = mode
+        if self.prefs.remember:
+            self.prefs.mode = mode
+            self.persist()
         self.redraw_chat()
 
     def action_previous(self):
@@ -270,6 +461,8 @@ class TeleLog(App):
         field = self.query_one(Input)
         if not self.listing:
             self.drafts[self.current] = field.value
+        self.post = None
+        self.expanded = False
         self.current = name
         field.value = self.drafts.get(name, "")
         field.cursor_position = len(field.value)
@@ -301,6 +494,7 @@ class TeleLog(App):
         if not value:
             return
         hint = self.query_one("#hint", Static)
+        hint.display = True
         if not value.startswith(":") or value.startswith("::"):
             if self.listing:
                 event.input.value = value
@@ -319,9 +513,35 @@ class TeleLog(App):
                 self.merge(name, [sent])
             else:
                 self.chats[self.current].append(Message(datetime.now(), "me", body))
+            self.post = None
+            self.expanded = False
             self.redraw_chat()
             return
         match value.split():
+            case [":set", key, state] if key in (
+                "brand",
+                "prompt",
+                "hints",
+                "remember",
+            ) and state in ("on", "off"):
+                setattr(self.prefs, key, state == "on")
+                if key == "remember" and self.prefs.remember:
+                    self.prefs.mode = self.style_mode
+                    self.prefs.compact = self.compact
+                self.persist()
+                self.refresh_view()
+            case [":alias", first, *rest] if not self.listing:
+                self.prefs.aliases[self.chat_key(self.current)] = " ".join(
+                    [first, *rest]
+                )
+                self.persist()
+                self.redraw_chat()
+            case [":unalias"] if not self.listing:
+                self.prefs.aliases.pop(self.chat_key(self.current), None)
+                self.persist()
+                self.redraw_chat()
+            case [":compact"]:
+                self.action_compact()
             case [":q"]:
                 self.exit()
             case [":folders"]:
@@ -336,7 +556,31 @@ class TeleLog(App):
             case [":ls"]:
                 self.show_list()
             case [":back"]:
-                self.redraw_chat()
+                self.action_close_list()
+            case [":theme", choice] if choice in Scheme:
+                self.scheme = Scheme(choice)
+                self.apply_scheme()
+                if self.listing:
+                    self.show_list(reset=False, overview=self.listing == "folders")
+                else:
+                    self.redraw_chat()
+                try:
+                    save_scheme(self.scheme)
+                except OSError:
+                    hint.update(
+                        "Тема изменена только до выхода. Не удалось сохранить настройку"
+                    )
+            case [":theme", *_]:
+                hint.update(
+                    f"Тема {self.scheme.value}   •   :theme terminal|mono|classic"
+                )
+            case [":start", screen] if screen in Start:
+                try:
+                    save_start(Start(screen))
+                except OSError:
+                    hint.update("Не удалось сохранить настройку")
+                else:
+                    hint.update(f"Стартовый экран для --live сохранён: {screen}")
             case [":more"] if self.remote and not self.listing:
                 self.load_history(older=True)
             case [":use", number] if (
@@ -349,15 +593,14 @@ class TeleLog(App):
             case [":use", name] if name in self.chats:
                 self.switch(name)
             case [":mode", name] if name in Mode:
-                self.style_mode = Mode(name)
-                self.redraw_chat()
+                self.set_mode(Mode(name))
             case [":help"]:
                 hint.update(HELP)
             case _:
                 hint.update("Проверьте команду или аргумент. " + HELP)
 
 
-async def live_session(mode):
+async def live_session(mode, start, scheme, prefs):
     client, remember = client_for_user()
     try:
         await client.start(
@@ -368,7 +611,7 @@ async def live_session(mode):
         remember()
         remote = Telegram(client)
         await remote.dialogs()
-        await TeleLog(mode, remote).run_async()
+        await TeleLog(mode, remote, start, scheme, prefs).run_async()
     finally:
         await client.disconnect()
 
@@ -378,14 +621,28 @@ def run(
         bool, typer.Option("--live", help="Подключить личный Telegram")
     ] = False,
     demo: bool = typer.Option(False, "--demo", help="Открыть локальные тестовые чаты"),
-    mode: Annotated[Mode, typer.Option("--mode")] = Mode.docker,
+    theme: Annotated[
+        Scheme | None, typer.Option("--theme", help="Цветовая схема на один запуск")
+    ] = None,
+    mode: Annotated[Mode | None, typer.Option("--mode")] = None,
+    start: Annotated[
+        Start | None, typer.Option("--start", help="Стартовый экран на один запуск")
+    ] = None,
 ):
     if live == demo:
         raise typer.BadParameter("Укажите один режим подключения --demo или --live")
+    try:
+        prefs = Preferences.load()
+    except (ValueError, TypeError, OSError) as exc:
+        raise typer.BadParameter(f"Проверьте настройки {Preferences.path()}") from exc
     if live:
         use_project_interpreter()
         try:
-            asyncio.run(live_session(mode))
+            asyncio.run(
+                live_session(
+                    mode, start or load_start(), theme or load_scheme(), prefs=prefs
+                )
+            )
         except (EOFError, OSError, ValueError, RuntimeError, RPCError) as exc:
             typer.echo(
                 f"Ошибка Telegram ({type(exc).__name__}). Проверьте подключение и данные входа.",
@@ -393,7 +650,7 @@ def run(
             )
             raise typer.Exit(1) from None
         return
-    TeleLog(mode).run()
+    TeleLog(mode, start=start, scheme=theme or load_scheme(), prefs=prefs).run()
 
 
 def use_project_interpreter():
