@@ -5,6 +5,7 @@ from dataclasses import replace
 from datetime import datetime
 from getpass import getpass
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Annotated
 
 import typer
@@ -15,14 +16,15 @@ from textual.containers import Horizontal, VerticalScroll
 from textual.widgets import Input, Static
 
 from .colors import PALETTES, Scheme, load_scheme, save_scheme
-from .model import Message, demo_chats
+from .media import Gallery, demo_photo, open_file
+from .model import Message, demo_chats, group_posts
 from .modes import Mode, preview, render
 from .preferences import Preferences
 from .shortcuts import ACTIONS, bindings, key_label
 from .startup import Start, load_start, save_start
 from .telegram import Telegram, client_for_user
 
-HELP = ":keys  :bind ACTION KEY  :unbind ACTION  :resetkeys  :set brand|hints|prompt|remember on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :folder N  :ls  :use <номер или имя>  :more  :mode docker|minimal|spring|json  :q  •  :: для текста с двоеточием"
+HELP = ":preview  :open  :keys  :bind ACTION KEY  :unbind ACTION  :resetkeys  :set brand|hints|prompt|remember on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :folder N  :ls  :use <номер или имя>  :more  :mode docker|minimal|spring|json  :q  •  :: для текста с двоеточием"
 
 
 class CommandInput(Input):
@@ -32,6 +34,9 @@ class CommandInput(Input):
             return
         event.stop()
         event.prevent_default()
+        if event.key == "left" and name == "browse" and self.app.reading is not None:
+            self.app.close_reader()
+            return
         await self.app.run_action(ACTIONS[name][0])
 
 
@@ -80,6 +85,9 @@ class TeleLog(App):
             {name: str(peer) for peer, name in remote.names.items()} if remote else {}
         )
         self.scheme = scheme
+        self.media_temp = None
+        self.transfer = ""
+        self.opening = None
         self.remote = remote
         self.chats = {name: [] for name in remote.peers} if remote else demo_chats()
         self.folders = (
@@ -167,6 +175,7 @@ class TeleLog(App):
         yield Static(id="bar", markup=False)
         with History(id="history"):
             yield Static(id="messages", markup=False)
+        yield Static(id="transfer", markup=False)
         yield Static(self.chat_hint(), id="hint", markup=False)
         with Horizontal(id="command"):
             yield Static("❯", id="prompt")
@@ -180,6 +189,7 @@ class TeleLog(App):
         self.screen.set_class(self.scheme != Scheme.classic, "quiet")
 
     def on_mount(self):
+        self.query_one("#transfer").display = False
         self.query_one("#prompt").display = self.prefs.prompt
         self.apply_scheme()
         self.query_one(Input).focus()
@@ -195,6 +205,8 @@ class TeleLog(App):
             self.load_history()
 
     def on_unmount(self):
+        if self.media_temp:
+            self.media_temp.cleanup()
         if self.remote and hasattr(self, "listener"):
             self.remote.client.on_reconnected = None
             for handler in self.listener:
@@ -204,6 +216,12 @@ class TeleLog(App):
         indexed = {m.id: m for m in self.chats[name]}
         indexed.update({m.id: m for m in messages})
         self.chats[name] = sorted(indexed.values(), key=lambda m: m.id)
+        if name == self.current and any(m.album for m in messages):
+            albums = {m.album: m for m in self.posts() if m.album}
+            for attr in ("post", "reading", "feed_post"):
+                previous = getattr(self, attr, None)
+                if previous and previous.album in albums:
+                    setattr(self, attr, albums[previous.album])
 
     def reconnect(self):
         async def sync():
@@ -265,7 +283,7 @@ class TeleLog(App):
         self.run_worker(send())
 
     def at_end(self):
-        if self.reading is not None:
+        if self.reading is not None or isinstance(self.screen, Gallery):
             return False
         view = self.query_one(History)
         return view.scroll_y >= view.max_scroll_y and not (
@@ -293,7 +311,7 @@ class TeleLog(App):
         if self.listing == "chats" and name in self.folders[self.folder][1]:
             self.show_list(reset=False)
         elif not self.listing and name == self.current:
-            if self.reading is not None:
+            if self.reading is not None or isinstance(self.screen, Gallery):
                 return
             follow = self.at_end()
             if follow:
@@ -377,13 +395,110 @@ class TeleLog(App):
     def action_browse(self):
         self.show_list(overview=self.listing == "chats")
 
+    def posts(self):
+        return group_posts(self.chats.get(self.current, []))
+
+    def selected_items(self):
+        rows = self.posts()
+        if self.listing or not rows:
+            return ()
+        selected = self.reading or self.post or rows[-1]
+        return selected.attachments
+
+    def update_transfer(self, text):
+        self.transfer = text
+        for screen in self.screen_stack:
+            for widget in screen.query("#transfer"):
+                widget.update(text)
+                widget.display = bool(text)
+
+    def download_progress(self, done, total):
+        progress = f"{done / 1e6:.1f} МБ"
+        if total:
+            progress = (
+                f"{done * 100 // total}%   {done / 1e6:.1f} / {total / 1e6:.1f} МБ"
+            )
+        self.update_transfer(f"Загрузка вложения   {progress}")
+
+    async def download_item(self, name, item, preview, progress=None):
+        if self.media_temp is None:
+            self.media_temp = TemporaryDirectory(prefix="telelog-")
+        path = (
+            Path(self.media_temp.name)
+            / f"{self.numbers[name]}-{item.message_id}-{int(preview)}{item.suffix}"
+        )
+        if not path.exists():
+            partial = path.with_suffix(".part")
+            if self.remote:
+                await self.remote.download(name, item, partial, preview, progress)
+            else:
+                demo_photo(partial, item.message_id)
+            partial.replace(path)
+        return path
+
+    def action_preview(self):
+        items = self.selected_items()
+        if not items:
+            self.notify("В этом посте нет доступных вложений")
+            return
+        name = self.current
+
+        async def download(item, preview):
+            return await self.download_item(name, item, preview)
+
+        def restore(_):
+            if self.reading is None:
+                self.redraw_chat(incoming=True, stay=True)
+
+        self.push_screen(Gallery(items, download), restore)
+
+    def open_item(self, item):
+        if not item.suffix:
+            self.notify("Этот формат не поддерживается", severity="warning")
+            return
+        name = self.current
+
+        if self.opening is not None:
+            self.notify(
+                "Вложение уже загружается"
+                if self.opening == (name, item)
+                else "Дождитесь завершения текущей загрузки"
+            )
+            return
+        self.opening = (name, item)
+        self.update_transfer("Загрузка вложения…")
+
+        async def launch():
+            try:
+                path = await self.download_item(
+                    name, item, False, self.download_progress
+                )
+                self.update_transfer("Запуск приложения…")
+                await open_file(path)
+            except (OSError, ValueError, RuntimeError, RPCError) as exc:
+                self.notify(
+                    f"{self.transfer} — ошибка ({type(exc).__name__})", severity="error"
+                )
+            finally:
+                self.opening = None
+                self.update_transfer("")
+
+        self.run_worker(launch(), group="external")
+
+    def action_external(self):
+        items = self.selected_items()
+        if items:
+            self.open_item(items[0])
+        else:
+            self.notify("В этом посте нет доступных вложений")
+
     def action_reader(self):
         if self.listing:
             return
         if self.reading is not None:
             self.close_reader()
             return
-        rows = self.chats[self.current]
+        rows = self.posts()
         if not rows or self.current in self.loading:
             return
         self.feed_y = self.query_one(History).scroll_y
@@ -392,24 +507,24 @@ class TeleLog(App):
         self.draw_reader()
 
     def draw_reader(self):
-        rows = self.chats[self.current]
+        rows = self.posts()
         post = self.reading
         title = self.alias(self.current) or self.current
         index = rows.index(post) + 1
         self.query_one("#bar", Static).update(
             f"{title}  /  {post.time:%H:%M:%S}  /  {index} из {len(rows)}"
         )
-        self.query_one("#messages", Static).update(Text(post.body))
+        self.query_one("#messages", Static).update(Text(post.display_body()))
         self.query_one("#hint", Static).update(
             self.hint(
-                "{up}{down} пост   {page_up}/{page_down} прокрутка   {back} назад"
+                "{preview} вложения   {up}{down} пост   {page_up}/{page_down} прокрутка   {back} назад"
             )
         )
         self.query_one(History).scroll_home(animate=False)
 
     def close_reader(self):
         self.reading = None
-        if self.post is None and self.chats[self.current][-1] != self.feed_post:
+        if self.post is None and self.posts()[-1] != self.feed_post:
             self.post = self.feed_post
         self.redraw_chat(stay=True)
         self.call_after_refresh(
@@ -454,7 +569,7 @@ class TeleLog(App):
     def action_expand(self):
         if self.reading is not None:
             return
-        rows = self.chats.get(self.current, [])
+        rows = self.posts()
         if self.compact_view and rows:
             self.expanded = not self.expanded
             if self.post is None:
@@ -464,11 +579,11 @@ class TeleLog(App):
             self.redraw_chat()
 
     def on_resize(self):
-        if self.compact_view:
+        if self.compact_view and not isinstance(self.screen, Gallery):
             self.call_after_refresh(self.redraw_chat)
 
     def action_move(self, step):
-        rows = self.chats.get(self.current, [])
+        rows = self.posts()
         if self.reading is not None:
             target = rows.index(self.reading) + step
             if 0 <= target < len(rows):
@@ -599,7 +714,7 @@ class TeleLog(App):
             field.cursor_position = len(field.value)
         self.listing = False
         status = "LIVE" if self.remote else "DEMO"
-        rows = self.chats.get(self.current, [])
+        rows = self.posts()
         if self.compact_view:
             status += " · " + self.key("compact")
         prefix = (
@@ -651,6 +766,8 @@ class TeleLog(App):
                     "   {reader} читать   {compact} обычный вид   {page_up}/{page_down} прокрутка"
                 )
             )
+        if rows and rows[selected].attachments:
+            hint = self.hint("{preview} вложения  {open} открыть  ") + hint
         if self.boundary and self.style_mode != Mode.json:
             last, count = self.boundary
             for i, message in enumerate(rows):
@@ -765,7 +882,7 @@ class TeleLog(App):
             else:
                 self.action_reader()
             return
-        if self.reading is not None:
+        if self.reading is not None and value not in (":preview", ":open"):
             self.close_reader()
         event.input.value = ""
         if not value:
@@ -795,6 +912,10 @@ class TeleLog(App):
             self.redraw_chat()
             return
         match value.split():
+            case [":preview"]:
+                self.action_preview()
+            case [":open"]:
+                self.action_external()
             case [":keys"]:
                 hint.update(
                     "   ".join(f"{name} {self.key(name)}" for name in ACTIONS)

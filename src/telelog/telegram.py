@@ -5,6 +5,7 @@ from pathlib import Path
 from telethon import TelegramClient, events, functions, utils
 
 from .folders import build_folders
+from .media import attachment
 from .model import Message
 
 
@@ -53,12 +54,15 @@ def convert(raw):
         if raw.out
         else (utils.get_display_name(raw.sender) or str(raw.sender_id or "channel"))
     )
+    items = attachment(raw)
     return Message(
         raw.date.astimezone(),
         sender,
-        raw.raw_text or ("[вложение]" if raw.media else "[событие]"),
+        raw.raw_text or ("" if items else "[вложение]" if raw.media else "[событие]"),
         raw.id,
         getattr(raw, "sender_id", None),
+        getattr(raw, "grouped_id", None),
+        items,
     )
 
 
@@ -92,6 +96,25 @@ class Telegram:
                 self.peers[name], limit=50, offset_id=offset
             )
         ]
+
+    async def download(self, name, item, path, preview, progress=None):
+        raw = await self.client.get_messages(self.peers[name], ids=item.message_id)
+        if (
+            not raw
+            or item not in attachment(raw)
+            or getattr(raw.media, "ttl_seconds", None)
+        ):
+            raise ValueError
+        thumb = None
+        if preview and raw.photo:
+            sizes = [s for s in raw.photo.sizes if getattr(s, "w", 0) and s.w <= 800]
+            if sizes:
+                thumb = max(sizes, key=lambda s: s.w).type
+        with path.open("wb") as output:
+            if not await self.client.download_media(
+                raw, file=output, thumb=thumb, progress_callback=progress
+            ):
+                raise OSError
 
     async def send(self, name, body):
         raw = await self.client.send_message(

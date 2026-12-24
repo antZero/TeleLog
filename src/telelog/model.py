@@ -1,4 +1,6 @@
-from dataclasses import dataclass
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
 
@@ -9,6 +11,16 @@ class Message:
     body: str
     id: int = 0
     sender_id: int | None = None
+    album: int | None = None
+    attachments: tuple[Attachment, ...] = ()
+
+    def display_body(self):
+        if not self.attachments:
+            return self.body
+        kinds = {a.kind for a in self.attachments}
+        label = self.attachments[0].kind if len(kinds) == 1 else "ALBUM"
+        count = f"×{len(self.attachments)}" if len(self.attachments) > 1 else ""
+        return f"[{label}{count}] {self.body}".rstrip()
 
 
 def demo_chats() -> dict[str, list[Message]]:
@@ -45,10 +57,47 @@ def demo_chats() -> dict[str, list[Message]]:
             ("me", "Открыть список команд через :help"),
         ],
     }
-    return {
+    chats = {
         name: [
             Message(now - timedelta(minutes=len(rows) - i), sender, body)
             for i, (sender, body) in enumerate(rows)
         ]
         for name, rows in scripts.items()
     }
+    chats["coffee"].append(
+        Message(
+            now,
+            "ira",
+            "F10 · Демоальбом",
+            attachments=tuple(Attachment(i, "IMG", ".png") for i in (1, 2)),
+        )
+    )
+    return chats
+
+
+@dataclass(frozen=True)
+class Attachment:
+    message_id: int
+    kind: str
+    suffix: str
+
+
+def group_posts(messages):
+    posts = []
+    albums = {}
+    for msg in messages:
+        if not msg.album or not msg.attachments:
+            posts.append(msg)
+            continue
+        if msg.album not in albums:
+            albums[msg.album] = len(posts)
+            posts.append(msg)
+            continue
+        index = albums[msg.album]
+        first = posts[index]
+        posts[index] = replace(
+            first,
+            body="\n".join(filter(None, [first.body, msg.body])),
+            attachments=first.attachments + msg.attachments,
+        )
+    return posts

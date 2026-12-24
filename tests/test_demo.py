@@ -174,3 +174,19 @@ def test_reader():
             assert rows[-1].body == "x" and app.reading is None
 
     asyncio.run(session())
+
+
+def test_left_from_reader_returns_to_feed():
+    async def session():
+        app = TeleLog()
+        async with app.run_test() as pilot:
+            await pilot.press("up", "f9", "a", "left")
+            assert app.reading is not None
+            assert app.query_one(Input).cursor_position == 0
+            await pilot.press("delete", "left")
+            assert app.reading is None and not app.listing
+            assert app.current == "backend" and app.post == app.chats["backend"][-2]
+            await pilot.press("left")
+            assert app.listing == "chats"
+
+    asyncio.run(session())

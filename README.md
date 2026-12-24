@@ -73,17 +73,17 @@ Run `:keys` to see the current assignments. Changes take effect immediately and 
 
 | Command | Effect |
 | --- | --- |
-| `:bind next_chat ctrl+n,f10` | Replace F4 with two alternatives, Ctrl+N and F10 |
+| `:bind next_chat ctrl+n,f11` | Replace F4 with two alternatives, Ctrl+N and F11 |
 | `:bind prev_chat ctrl+b` | Replace Shift+F4 with Ctrl+B |
 | `:bind reader ctrl+r` | Open or close the single-post reader with Ctrl+R |
 | `:unbind compact` | Remove the shortcut for compact view. The command `:compact` still works |
 | `:resetkeys` | Restore all default shortcuts without changing other settings |
 
-Actions include `browse`, `back`, `up`, `down`, `page_up`, `page_down`, `prev_mode`, `next_mode`, `prev_chat`, `next_chat`, `prev_folder`, `next_folder`, `compact`, `expand` and `reader`.
+Actions include `browse`, `back`, `up`, `down`, `page_up`, `page_down`, `prev_mode`, `next_mode`, `prev_chat`, `next_chat`, `prev_folder`, `next_folder`, `compact`, `expand` `reader`, `preview` and `open`.
 
 Use F1–F24, arrows, PageUp, PageDown, Home, End or Escape. Combine keys with `ctrl+`, `shift+` or `alt+`. Letters and digits require Ctrl or Alt. Enter stays reserved for input and selection. Left and Right move the cursor when the input contains text. Custom combinations may override text editing shortcuts. Some terminals intercept combinations or send identical codes for different keys.
 
-Unbind an occupied key before reassigning it. Separate alternate keys with commas and no spaces. To edit the file directly, close TeleLog and add a field such as `"shortcuts": {"next_chat": "ctrl+n,f10", "prev_chat": "ctrl+b"}`. An empty string disables an action's shortcuts.
+Unbind an occupied key before reassigning it. Separate alternate keys with commas and no spaces. To edit the file directly, close TeleLog and add a field such as `"shortcuts": {"next_chat": "ctrl+n,f11", "prev_chat": "ctrl+b"}`. An empty string disables an action's shortcuts.
 
 ## Display preferences
 
@@ -112,9 +112,25 @@ Type `:theme` to see the active theme. Change it from any chat or list.
 
 TeleLog remembers your choice in `~/.config/telelog/theme`. For a one-time override, run `uv run telelog --live --theme mono`. Themes work independently of message formats and compact reading.
 
+## Photos and attachments
+
+Select a post with ↑ or ↓. The feed shows short labels such as `[IMG]`, `[IMG×3]`, `[VIDEO]` and `[FILE]` alongside captions. TeleLog groups album items into a single post.
+
+| Key | Action |
+| --- | --- |
+| F10 or `:preview` | Open the gallery. Photos use colored Unicode half blocks |
+| Enter in the gallery | Download the original photo and view it in a separate TeleLog window. Use ← / → for album items and Esc to return to the terminal. Requires Tk and a graphical desktop |
+| ← / → | Browse album items |
+| Ctrl+O or `:open` | Download and open the original in the default desktop app. In the feed this opens the first item |
+| Esc | Return to the previous view |
+
+Try the offline gallery with `uv run telelog --demo`, then type `:use coffee` and press F10. If your terminal intercepts F10, use `:preview` or rebind `preview` and `open`.
+
+Photo previews request a smaller Telegram image when available. Some previews require downloading the full image. When opening an original, the transfer status shows downloaded megabytes and a percentage when the total is known. The external app starts after the download finishes. Downloads are cached in a private temporary directory until normal exit. External opening uses xdg-open on Linux or open on macOS for supported images, audio, video, PDF and plain text. Only open files you trust.
+
 ## Single-post reader
 
-Press **F9** in either view or **Enter** with an empty input in full view to read the selected post by itself. Use **↑** and **↓** to move between loaded posts and **PgUp** and **PgDn** to scroll through a long post. **Esc** returns to the original selection and scroll position. Incoming messages do not interrupt reading. Enter with text in the input still sends the message.
+Press **F9** in either view or **Enter** with an empty input in full view to read the selected post by itself. Use **↑** and **↓** to move between loaded posts and **PgUp** and **PgDn** to scroll through a long post. Press **Esc** or **←** (with empty input) to return to the original selection and scroll position. Incoming messages do not interrupt reading. Enter with text in the input still sends the message.
 
 ## Compact reading
 
@@ -132,7 +148,7 @@ Scroll up with the mouse wheel or PgUp to load older messages in batches of 50. 
 
 ## Live mode limitations
 
-TeleLog loads chats and folders at startup. Restart the client to see new chats or changes to folder membership. Attachments without captions appear as placeholders.
+TeleLog loads chats and folders at startup. Restart the client to see new chats or changes to folder membership. Unsupported attachments appear as placeholders. Album counts reflect the items currently loaded.
 
 ## Credentials and sessions
 

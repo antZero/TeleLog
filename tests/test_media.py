@@ -1,0 +1,126 @@
+import asyncio
+from datetime import datetime
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+from textual.widgets import Input, Static
+
+from telelog.cli import TeleLog
+from telelog.media import Gallery
+from telelog.model import group_posts
+from telelog.telegram import convert
+
+
+def test_album():
+    def photo(i, caption):
+        return convert(
+            SimpleNamespace(
+                id=i,
+                photo=True,
+                grouped_id=90,
+                raw_text=caption,
+                out=True,
+                date=datetime.now(),
+            )
+        )
+
+    posts = group_posts([photo(1, ""), photo(2, "caption")])
+    assert len(posts) == 1 and posts[0].display_body() == "[IMG×2] caption"
+
+
+def test_gallery(monkeypatch):
+    launch = AsyncMock()
+    zoom = AsyncMock(side_effect=[11, 0])
+    monkeypatch.setattr("telelog.media.photo_window", zoom)
+    monkeypatch.setattr("telelog.cli.open_file", launch)
+
+    async def session():
+        app = TeleLog()
+        async with app.run_test(size=(80, 17)) as pilot:
+            app.switch("coffee")
+            field = app.query_one(Input)
+            field.value = "черновик"
+            assert app.media_temp is None
+            await pilot.press("f10")
+            await app.workers.wait_for_complete()
+            assert isinstance(app.screen, Gallery)
+            assert "▀" in app.screen.query_one("#picture", Static).content.plain
+            await pilot.press("enter")
+            await app.workers.wait_for_complete()
+            assert app.screen.index == 1 and zoom.await_count == 2
+            await pilot.press("left")
+            await pilot.press("right")
+            await app.workers.wait_for_complete()
+            assert app.screen.index == 1
+            await pilot.press("ctrl+o")
+            await app.workers.wait_for_complete()
+            launch.assert_awaited_once()
+            path = launch.call_args.args[0]
+            assert path.exists() and path.name.endswith("-2-0.png")
+            await pilot.press("left", "escape")
+            assert not isinstance(app.screen, Gallery)
+            assert field.value == "черновик"
+            await pilot.press("ctrl+o")
+            await app.workers.wait_for_complete()
+            assert launch.await_count == 2
+            assert launch.call_args.args[0].name.endswith("-1-0.png")
+        assert not path.exists()
+
+    asyncio.run(session())
+
+
+def test_live_download(tmp_path):
+    from telelog.telegram import Telegram
+
+    photo = SimpleNamespace(
+        sizes=[
+            SimpleNamespace(w=w, type=t)
+            for w, t in [(320, "m"), (800, "x"), (1280, "y")]
+        ]
+    )
+    raw = SimpleNamespace(
+        id=42,
+        photo=photo,
+        media=SimpleNamespace(),
+        raw_text="Caption",
+        out=True,
+        date=datetime.now(),
+    )
+    client = AsyncMock()
+    client.get_messages.return_value = raw
+    remote = Telegram(client)
+    post = convert(raw)
+    assert post.display_body() == "[IMG] Caption"
+    client.download_media.assert_not_called()
+    for preview, expected in [(True, "x"), (False, None)]:
+        asyncio.run(
+            remote.download("saved", post.attachments[0], tmp_path / "test", preview)
+        )
+        assert client.download_media.await_args.kwargs["thumb"] == expected
+
+
+def test_transfer_progress(monkeypatch):
+    async def session():
+        app = TeleLog()
+        finish = asyncio.Event()
+
+        async def download(name, item, preview, progress):
+            progress(8_000_000, 16_000_000)
+            await finish.wait()
+            return "test.mp4"
+
+        launch = AsyncMock()
+        monkeypatch.setattr("telelog.cli.open_file", launch)
+        monkeypatch.setattr(app, "download_item", AsyncMock(side_effect=download))
+        async with app.run_test() as pilot:
+            app.switch("coffee")
+            await pilot.press("ctrl+o", "ctrl+o")
+            widget = app.query_one("#transfer", Static)
+            assert widget.display and "50%" in widget.content
+            assert app.download_item.await_count == 1
+            finish.set()
+            await app.workers.wait_for_complete()
+            assert not widget.display
+            launch.assert_awaited_once()
+
+    asyncio.run(session())

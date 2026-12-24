@@ -17,6 +17,8 @@ ACTIONS = {
     "compact": ("compact", "f7"),
     "expand": ("expand", "f8"),
     "reader": ("reader", "f9"),
+    "preview": ("preview", "f10"),
+    "open": ("external", "ctrl+o"),
 }
 
 
@@ -47,6 +49,8 @@ def bindings(overrides):
             ):
                 raise ValueError(f"Недоступное сочетание {key}")
             key = "+".join([*sorted(parts[:-1]), parts[-1]])
+            if name in {"preview", "open"} and name not in overrides and key in result:
+                continue  # Honor shortcuts configured before gallery support.
             if key in result:
                 raise ValueError(
                     f"{key} уже назначено. Конфликт {result[key]} и {name}"

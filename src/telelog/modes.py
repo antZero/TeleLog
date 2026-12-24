@@ -22,7 +22,7 @@ def render(
 ) -> Text:
     stamp = message.time.isoformat(timespec="seconds")
     sender = message.sender
-    body = message.body
+    body = message.display_body()
     if mode == Mode.json:
         return Text(
             json.dumps(
