@@ -17,7 +17,7 @@ from .model import Message, demo_chats
 from .modes import Mode, render
 from .telegram import Telegram, client_for_user
 
-HINT = "F2/F3 режим   F4 чат   F5/F6 папки   PgUp/PgDn история   :help   :q"
+HINT = "F1 чаты   F2/F3 режим   F4 чат   F5/F6 папки   PgUp/PgDn история   :help   :q"
 HELP = ":folders  :folder N  :ls  :use <номер или имя>  :more  :mode docker|minimal|spring|json  :q  •  :: для текста с двоеточием"
 
 
@@ -31,6 +31,10 @@ class TeleLog(App):
     Input:focus { border: none; }
     """
     BINDINGS: ClassVar = [
+        ("f1", "browse", ""),
+        ("up", "move(-1)", ""),
+        ("down", "move(1)", ""),
+        ("escape", "close_list", ""),
         ("f2", "previous", ""),
         ("f3", "next", ""),
         ("f5", "folder(-1)", ""),
@@ -123,45 +127,104 @@ class TeleLog(App):
         self.folder = (self.folder + step) % len(self.folders)
         self.show_list()
 
+    def action_browse(self):
+        self.show_list(overview=self.listing == "chats")
+
+    def action_close_list(self):
+        if self.listing:
+            self.redraw_chat()
+
+    def action_move(self, step):
+        if self.listing and self.matches:
+            self.selection = (self.selection + step) % len(self.matches)
+            self.show_list(reset=False, overview=self.listing == "folders")
+            self.call_after_refresh(self.follow_selection)
+
+    def follow_selection(self):
+        if self.listing:
+            view = self.query_one(VerticalScroll)
+            y = self.selection + 1
+            height = max(1, view.scrollable_content_region.height)
+            if y < view.scroll_y or y >= view.scroll_y + height:
+                view.scroll_to(y=max(0, y - height // 2), animate=False)
+
+    def on_input_changed(self, event: Input.Changed):
+        if self.listing and event.value == event.input.value:
+            query = self.search_text()
+            if query != self.last_query:
+                self.selection = 0
+                self.show_list(reset=False, overview=self.listing == "folders")
+                self.call_after_refresh(self.follow_selection)
+
+    def search_text(self):
+        value = self.query_one(Input).value.strip()
+        return "" if value.startswith(":") else value.casefold()
+
     def show_list(self, reset=True, overview=False):
+        field = self.query_one(Input)
+        if reset:
+            if not self.listing:
+                self.drafts[self.current] = field.value
+            field.value = ""
+            field.placeholder = "Поиск по названию или :команда"
         self.listing = "folders" if overview else "chats"
         title, names = self.folders[self.folder]
         unread = self.remote.unread if self.remote else {}
-        lines = Text()
+        self.last_query = self.search_text()
+        rows = []
         if overview:
             header = "Папки"
-            hint = ":folder N открыть    F5/F6 сменить папку    :back вернуться"
             for i, (label, items) in enumerate(self.folders):
-                lines.append(
-                    f"{'›' if i == self.folder else ' '} {i:3}   {label}  ({len(items)})\n",
-                    "bold cyan" if i == self.folder else "",
-                )
+                rows.append((i, label, len(items)))
         else:
-            header = f"{self.folder} · {title}   /   {len(names)} чатов"
-            hint = "F5/F6 папки   :folders список   :use N открыть   :back вернуться"
-            lines.append("    №    Новые   Чат\n", "dim")
+            header = f"{self.folder} · {title}"
             for name in names:
-                count = unread.get(name) or ""
                 label = (
                     name.partition(" · ")[2]
                     if self.remote and name != "saved"
                     else name
                 )
-                lines.append(
-                    f"{'›' if name == self.current else ' '} {self.numbers[name]:>3}  ",
-                    "cyan",
-                )
-                lines.append(f"{count:>7}   ", "bold yellow")
-                lines.append(label + "\n", "bold" if count else "")
-            if not names:
-                lines.append("В папке нет чатов", "dim")
-        self.query_one("#bar", Static).update(f"TeleLog  /  {header}")
+                rows.append((name, label, unread.get(name) or ""))
+        rows = [row for row in rows if self.last_query in row[1].casefold()]
+        self.matches = [row[0] for row in rows]
+        if reset:
+            active = self.folder if overview else self.current
+            self.selection = self.matches.index(active) if active in self.matches else 0
+        lines = Text(
+            "    №    Чатов   Папка\n" if overview else "    №    Новые   Чат\n",
+            style="dim",
+        )
+        lines = Text.assemble(lines)
+        for index, (key, label, count) in enumerate(rows):
+            selected = index == self.selection
+            number = key if overview else self.numbers[key]
+            line = Text(f"{'›' if selected else ' '} {number:>3}  ", "cyan")
+            line.append(f"{count:>7}   ", "yellow")
+            line.append(label, "bold" if count else "default")
+            line.truncate(max(1, self.size.width - 5), overflow="ellipsis")
+            if selected:
+                line.stylize("bold on #21475d")
+            lines.append(line)
+            lines.append("\n")
+        if not rows:
+            lines.append(
+                "Совпадений нет" if self.last_query else "В папке нет чатов", "dim"
+            )
+        self.query_one("#bar", Static).update(f"TeleLog  /  {header}   •   {len(rows)}")
         self.query_one("#messages", Static).update(lines)
-        self.query_one("#hint", Static).update(hint)
+        self.query_one("#hint", Static).update(
+            "↑↓ выбор   Enter открыть   F1 чаты/папки   F5/F6 папки   Esc назад"
+        )
         if reset:
             self.query_one(VerticalScroll).scroll_home(animate=False)
+            self.call_after_refresh(self.follow_selection)
 
     def redraw_chat(self):
+        if self.listing:
+            field = self.query_one(Input)
+            field.placeholder = "Сообщение или :команда"
+            field.value = self.drafts.get(self.current, "")
+            field.cursor_position = len(field.value)
         self.listing = False
         status = "LIVE" if self.remote else "DEMO"
         rows = self.chats[self.current]
@@ -185,14 +248,28 @@ class TeleLog(App):
         self.cycle(1)
 
     def action_up_page(self):
-        self.query_one(VerticalScroll).scroll_page_up()
+        if self.listing:
+            self.move_page(-1)
+        else:
+            self.query_one(VerticalScroll).scroll_page_up()
 
     def action_down_page(self):
-        self.query_one(VerticalScroll).scroll_page_down()
+        if self.listing:
+            self.move_page(1)
+        else:
+            self.query_one(VerticalScroll).scroll_page_down()
+
+    def move_page(self, direction):
+        height = max(
+            1, self.query_one(VerticalScroll).scrollable_content_region.height - 1
+        )
+        target = max(0, min(len(self.matches) - 1, self.selection + direction * height))
+        self.action_move(target - self.selection)
 
     def switch(self, name):
         field = self.query_one(Input)
-        self.drafts[self.current] = field.value
+        if not self.listing:
+            self.drafts[self.current] = field.value
         self.current = name
         field.value = self.drafts.get(name, "")
         field.cursor_position = len(field.value)
@@ -211,6 +288,15 @@ class TeleLog(App):
 
     async def on_input_submitted(self, event: Input.Submitted):
         value = event.value.strip()
+        if self.listing and not value.startswith(":"):
+            if self.matches:
+                key = self.matches[self.selection]
+                if self.listing == "folders":
+                    self.folder = key
+                    self.show_list()
+                else:
+                    self.switch(key)
+            return
         event.input.value = ""
         if not value:
             return

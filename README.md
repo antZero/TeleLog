@@ -33,6 +33,11 @@ uv run telelog --demo --mode spring
 
 | Key or command | Action |
 | --- | --- |
+| F1 | Open the chat list, then toggle between chats and folders |
+| ↑ / ↓ or PgUp / PgDn in a list | Move by one item or one page |
+| Type in a list | Filter names as you type, ignoring case. Chat searches stay within the current folder |
+| Enter in a list | Open the highlighted chat or folder |
+| Esc | Close the list and return to your draft |
 | F2 / F3 | Switch to the previous or next display format |
 | F4 | Open the next chat in the current folder |
 | F5 / F6 | Switch to the previous or next folder |

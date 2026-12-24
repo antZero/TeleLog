@@ -61,3 +61,49 @@ def test_navigation():
             assert app.folder == 1
 
     asyncio.run(session())
+
+
+def test_keyboard_search():
+    async def session():
+        app = TeleLog()
+        async with app.run_test() as pilot:
+            field = app.query_one(Input)
+            field.value = "черновик"
+            await pilot.press("f1", "down", "enter")
+            assert app.current == "alex" and not field.value
+            await pilot.press("f1", "f1")
+            field.value = "раБ"
+            await pilot.press("enter")
+            assert app.folder == 1 and app.listing == "chats"
+            await pilot.press("z", "enter")
+            assert app.listing and not app.matches
+            field.value = "ACK"
+            await pilot.press("enter")
+            assert app.current == "backend" and field.value == "черновик"
+            await pilot.press("f1", "c", "escape")
+            assert not app.listing and field.value == "черновик"
+            assert len(app.chats["backend"]) == 6
+
+    asyncio.run(session())
+
+
+def test_long_list():
+    from textual.containers import VerticalScroll
+
+    async def session():
+        app = TeleLog()
+        app.folders.extend((f"Папка {i}", []) for i in range(50))
+        async with app.run_test(size=(55, 12)) as pilot:
+            await pilot.press("f1", "f1", "up")
+            await pilot.pause()
+            view = app.query_one(VerticalScroll)
+            assert view.scroll_y > 0
+            assert (
+                view.scroll_y
+                <= app.selection + 1
+                < view.scroll_y + view.scrollable_content_region.height
+            )
+            await pilot.press("pageup")
+            assert app.selection < len(app.folders) - 1
+
+    asyncio.run(session())
