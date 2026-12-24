@@ -8,6 +8,16 @@ from .folders import build_folders
 from .model import Message
 
 
+class SessionClient(TelegramClient):
+    # Telethon 1.x has no public reconnect event.
+    on_reconnected = None
+
+    async def _handle_auto_reconnect(self):
+        await super()._handle_auto_reconnect()
+        if self.on_reconnected:
+            self.on_reconnected()
+
+
 def client_for_user():
     folder = Path.home() / ".local/share/telelog"
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -24,7 +34,7 @@ def client_for_user():
             secret = getpass("API hash: ").strip()
     if not api_id or not secret:
         raise ValueError("Missing credentials")
-    client = TelegramClient(
+    client = SessionClient(
         str(folder / "account"), int(api_id), secret, flood_sleep_threshold=0
     )
 
@@ -58,6 +68,7 @@ class Telegram:
         self.peers = {"saved": "me"}
         self.names = {}
         self.unread = {"saved": 0}
+        self.read_max = {}
 
     async def dialogs(self):
         me = await self.client.get_me()
@@ -71,6 +82,7 @@ class Telegram:
             self.peers[name] = dialog.input_entity
             self.names[dialog.id] = name
             self.unread[name] = dialog.unread_count
+            self.read_max[name] = dialog.dialog.read_inbox_max_id
         self.folders = build_folders(filters.filters, dialogs, self.names, me.id)
 
     async def history(self, name, offset=0):
@@ -87,11 +99,29 @@ class Telegram:
         )
         return convert(raw)
 
-    def listen(self, receive):
+    async def acknowledge(self, name, max_id):
+        await self.client.send_read_acknowledge(self.peers[name], max_id=max_id)
+
+    async def refresh_counts(self, update):
+        async for dialog in self.client.iter_dialogs(limit=None):
+            name = self.names.get(dialog.id)
+            if name and name != "saved":
+                update(name, dialog.dialog.read_inbox_max_id, dialog.unread_count)
+
+    def listen(self, receive, update, reconnect):
+        async def read(event):
+            name = self.names.get(event.chat_id)
+            raw = event.original_update
+            if name and not event.contents and not getattr(raw, "top_msg_id", None):
+                update(name, event.max_id, raw.still_unread_count)
+
+        self.client.on_reconnected = reconnect
+        self.client.add_event_handler(read, events.MessageRead(inbox=True))
+
         async def handle(event):
             name = self.names.get(event.chat_id)
             if name:
                 receive(name, convert(event.message))
 
         self.client.add_event_handler(handle, events.NewMessage())
-        return handle
+        return handle, read

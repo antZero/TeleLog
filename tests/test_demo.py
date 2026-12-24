@@ -100,3 +100,71 @@ def test_theme_switch(tmp_path, monkeypatch):
             assert app.palette.accent == app.palette.info
 
     asyncio.run(session())
+
+
+def test_arrow_navigation_full_posts():
+    from datetime import datetime
+
+    from telelog.cli import History
+    from telelog.model import Message
+
+    async def session():
+        app = TeleLog(Mode.minimal)
+        rows = [
+            Message(datetime.now(), "ira", "\n".join([f"post {i}"] * 20))
+            for i in range(3)
+        ]
+        app.chats["backend"] = rows
+        async with app.run_test(size=(100, 17)) as pilot:
+            field = app.query_one(Input)
+            field.value = "Черновик"
+            view = app.query_one(History)
+            await pilot.press("up")
+            assert app.post == rows[1] and view.scroll_y == 20
+            await pilot.press("pagedown")
+            await pilot.pause(0.3)
+            assert view.scroll_y > 20
+            await pilot.press("up")
+            assert app.post == rows[0] and view.scroll_y == 0
+            await pilot.press("down", "down")
+            assert app.post == rows[2] and view.scroll_y == 40
+            await pilot.press("down")
+            assert view.scroll_y == view.max_scroll_y
+            assert field.value == "Черновик"
+
+    asyncio.run(session())
+
+
+def test_reader():
+    from datetime import datetime
+
+    from telelog.cli import History
+    from telelog.model import Message
+
+    async def session():
+        app = TeleLog()
+        rows = app.chats["backend"]
+        body = "[red]Заголовок\n\n" + "Абзац\n" * 25 + "Финал"
+        rows.append(Message(datetime.now(), "ira", body))
+        async with app.run_test(size=(76, 12)) as pilot:
+            await pilot.press("f7")
+            view = app.query_one(History)
+            y = view.scroll_y
+            content = app.query_one("#messages", Static)
+            await pilot.press("enter")
+            assert content.content.plain == body and view.scroll_y == 0
+            await pilot.press("pagedown")
+            await pilot.pause(0.3)
+            assert view.scroll_y > 0
+            await pilot.press("up")
+            assert content.content.plain == rows[-2].body and view.scroll_y == 0
+            await pilot.press("down")
+            assert content.content.plain == body
+            selected = rows[-1]
+            rows.append(Message(datetime.now(), "me", "new"))
+            await pilot.press("escape")
+            assert app.post == selected and app.compact and view.scroll_y == y
+            await pilot.press("x", "enter")
+            assert rows[-1].body == "x" and app.reading is None
+
+    asyncio.run(session())

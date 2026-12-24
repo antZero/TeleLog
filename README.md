@@ -93,15 +93,27 @@ Type `:theme` to see the active theme. Change it from any chat or list.
 
 TeleLog remembers your choice in `~/.config/telelog/theme`. For a one-time override, run `uv run telelog --live --theme mono`. Themes work independently of message formats and compact reading.
 
+## Single-post reader
+
+Press **Enter** with an empty input in either full or compact view to read the selected post by itself. Use **↑** and **↓** to move between loaded posts and **PgUp** and **PgDn** to scroll through a long post. **Esc** returns to the original selection and scroll position. Incoming messages do not interrupt reading. Enter with text in the input still sends the message.
+
 ## Compact reading
 
 Press **F7** or type `:compact` in a chat to limit each post to three terminal lines. An ellipsis marks a truncated post. The newest post is selected initially.
 
 Use **↑** and **↓** to select a post. Press **F8** to expand or collapse it. Moving to another post collapses the previous one. Press **F7** again to return to the full view. JSON always shows the complete message.
 
+## Reading and scrolling
+
+**Opening a live chat marks messages as read in Telegram through the newest loaded message.** This can clear more unread messages than the 50 shown on the first page. Browsing folders or the chat list does not mark messages as read.
+
+An unread divider shows where new messages began when you opened the chat. JSON output omits the divider. While you read older posts, incoming messages stay unread until you return to the bottom. TeleLog listens for reads on other devices and refreshes counters after a reconnect.
+
+Scroll up with the mouse wheel or PgUp to load older messages in batches of 50. Use ↑ and ↓ to jump between posts in both full and compact views. Press ↓ again on the last post to return to the bottom. TeleLog keeps your place when it inserts older posts. Use `:more` to request a page manually.
+
 ## Live mode limitations
 
-TeleLog loads chats and folders at startup. Restart the client to see new chats or changes to folder membership. Unread counts are approximate. Opening a chat does not mark messages as read. Attachments without captions appear as placeholders.
+TeleLog loads chats and folders at startup. Restart the client to see new chats or changes to folder membership. Attachments without captions appear as placeholders.
 
 ## Credentials and sessions
 

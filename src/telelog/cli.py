@@ -11,7 +11,7 @@ import typer
 from rich.text import Text
 from telethon.errors import RPCError
 from textual.app import App, ComposeResult
-from textual.containers import VerticalScroll
+from textual.containers import Horizontal, VerticalScroll
 from textual.widgets import Input, Static
 
 from .colors import PALETTES, Scheme, load_scheme, save_scheme
@@ -21,7 +21,7 @@ from .preferences import Preferences
 from .startup import Start, load_start, save_start
 from .telegram import Telegram, client_for_user
 
-HINT = "F1/← чаты  F2/F3 режим  F4 следующий чат  F5/F6 папки  F7 компактно  :help  :q"
+HINT = "↑↓ пост  Enter читать  F1/← чаты  F2/F3 режим  F4 следующий чат  F5/F6 папки  F7 компактно  :help  :q"
 HELP = ":set brand|hints|prompt|remember on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :folder N  :ls  :use <номер или имя>  :more  :mode docker|minimal|spring|json  :q  •  :: для текста с двоеточием"
 
 
@@ -36,6 +36,10 @@ class CommandInput(Input):
 class History(VerticalScroll, can_focus=False):
     """Keep keyboard input in the command field while scrolling."""
 
+    def on_mouse_scroll_up(self):
+        if self.scroll_y <= 1 and not self.app.listing:
+            self.app.load_history(older=True)
+
 
 class TeleLog(App):
     CSS = """
@@ -43,7 +47,9 @@ class TeleLog(App):
     #bar { background: #193347; color: #a4e9ef; padding: 0 1; }
     #history { height: 1fr; padding: 1; scrollbar-gutter: stable; }
     #hint { color: #99aebf; padding: 0 1; }
-    Input { border: none; height: 1; background: #192633; }
+    #command { height: 1; }
+    #prompt { width: 2; padding-left: 1; color: #929292; }
+    Input { width: 1fr; border: none; height: 1; background: #192633; }
     Input:focus { border: none; }
     Screen.quiet { background: #000000; color: #c1c1c1; background-tint: transparent; }
     Screen.quiet #bar, Screen.quiet #hint { background: #000000; color: #929292; }
@@ -100,6 +106,12 @@ class TeleLog(App):
         self.folder = 0
         self.numbers = {name: str(i) for i, name in enumerate(self.chats)}
         self.loaded = set()
+        self.stale = set()
+        self.loading = set()
+        self.exhausted = set()
+        self.acknowledging = set()
+        self.reading = None
+        self.boundary = None
         self.listing = False
         self.start_screen = start
         self.current = (
@@ -117,7 +129,7 @@ class TeleLog(App):
 
     @property
     def placeholder(self):
-        return "❯" if self.prefs.prompt else "Сообщение или :команда"
+        return "" if self.prefs.prompt else "Сообщение или :команда"
 
     def chat_key(self, name):
         if self.remote and name == "saved":
@@ -134,6 +146,7 @@ class TeleLog(App):
             self.notify("Не удалось сохранить настройки", severity="error")
 
     def refresh_view(self):
+        self.query_one("#prompt").display = self.prefs.prompt
         if self.listing:
             self.show_list(overview=self.listing == "folders")
         else:
@@ -145,7 +158,9 @@ class TeleLog(App):
         with History(id="history"):
             yield Static(id="messages", markup=False)
         yield Static(HINT, id="hint", markup=False)
-        yield CommandInput(placeholder=self.placeholder)
+        with Horizontal(id="command"):
+            yield Static("❯", id="prompt")
+            yield CommandInput(placeholder=self.placeholder)
 
     @property
     def palette(self):
@@ -155,10 +170,14 @@ class TeleLog(App):
         self.screen.set_class(self.scheme != Scheme.classic, "quiet")
 
     def on_mount(self):
+        self.query_one("#prompt").display = self.prefs.prompt
         self.apply_scheme()
         self.query_one(Input).focus()
         if self.remote:
-            self.listener = self.remote.listen(self.receive)
+            self.listener = self.remote.listen(
+                self.receive, self.read_update, self.reconnect
+            )
+            self.watch(self.query_one(History), "scroll_y", self.scrolled, init=False)
         if self.current is None:
             self.show_list(overview=self.start_screen == Start.folders)
         else:
@@ -167,47 +186,179 @@ class TeleLog(App):
 
     def on_unmount(self):
         if self.remote and hasattr(self, "listener"):
-            self.remote.client.remove_event_handler(self.listener)
+            self.remote.client.on_reconnected = None
+            for handler in self.listener:
+                self.remote.client.remove_event_handler(handler)
 
     def merge(self, name, messages):
         indexed = {m.id: m for m in self.chats[name]}
         indexed.update({m.id: m for m in messages})
         self.chats[name] = sorted(indexed.values(), key=lambda m: m.id)
 
+    def reconnect(self):
+        async def sync():
+            try:
+                await self.remote.refresh_counts(self.read_update)
+                self.stale.update(self.loaded)
+                self.exhausted.clear()
+                if not self.listing and self.at_end():
+                    self.load_history()
+            except (OSError, ValueError, RuntimeError, RPCError):
+                self.notify("Не удалось обновить счётчики", severity="warning")
+
+        self.run_worker(sync(), group="reconnect", exclusive=True)
+
+    def read_update(self, name, max_id, count):
+        if max_id < self.remote.read_max.get(name, 0):
+            return
+        self.remote.read_max[name] = max_id
+        self.remote.unread[name] = count
+        if self.listing == "chats" and name in self.folders[self.folder][1]:
+            self.show_list(reset=False)
+
+    def acknowledge(self):
+        name = self.current
+        if (
+            not self.remote
+            or self.listing
+            or name == "saved"
+            or name not in self.loaded
+            or not self.chats[name]
+            or name in self.acknowledging
+            or not self.remote.unread.get(name)
+        ):
+            return
+        if name in self.stale:
+            self.load_history()
+            return
+        limit = self.chats[name][-1].id
+        if limit <= self.remote.read_max.get(name, 0):
+            return
+        self.acknowledging.add(name)
+
+        async def send():
+            try:
+                await self.remote.acknowledge(name, limit)
+            except (OSError, ValueError, RuntimeError, RPCError):
+                self.notify("Не удалось подтвердить прочтение", severity="warning")
+                return
+            finally:
+                self.acknowledging.discard(name)
+            if self.remote.read_max.get(name, 0) < limit:
+                remaining = sum(
+                    m.id > limit and m.sender != "me" for m in self.chats[name]
+                )
+                self.read_update(name, limit, remaining)
+            if name == self.current and self.at_end():
+                self.acknowledge()
+
+        self.run_worker(send())
+
+    def at_end(self):
+        if self.reading is not None:
+            return False
+        view = self.query_one(History)
+        return view.scroll_y >= view.max_scroll_y and not (
+            self.compact_view and self.post is not None
+        )
+
+    def scrolled(self, old, new):
+        if self.reading is not None or self.listing or not self.current:
+            return
+        if new < old and new <= 1:
+            self.load_history(older=True)
+        elif new > old and self.at_end():
+            self.acknowledge()
+
     def receive(self, name, message):
+        if any(m.id == message.id for m in self.chats[name]):
+            return
         self.merge(name, [message])
-        if name != self.current and message.sender != "me":
+        if (
+            name != "saved"
+            and message.sender != "me"
+            and message.id > self.remote.read_max.get(name, 0)
+        ):
             self.remote.unread[name] += 1
         if self.listing == "chats" and name in self.folders[self.folder][1]:
             self.show_list(reset=False)
         elif not self.listing and name == self.current:
-            self.redraw_chat(incoming=True)
+            if self.reading is not None:
+                return
+            follow = self.at_end()
+            if follow:
+                self.post = None
+            self.redraw_chat(incoming=True, stay=not follow)
+            if follow:
+                self.acknowledge()
+
+    def restore_position(self, name, height, y):
+        if self.current == name and not self.listing:
+            view = self.query_one(History)
+            view.scroll_to(y=y + view.virtual_size.height - height, animate=False)
 
     def load_history(self, older=False):
         name = self.current
-        if not self.remote or (name in self.loaded and not older):
+        if (
+            self.reading is not None
+            or not self.remote
+            or self.listing
+            or not name
+            or name in self.loading
+        ):
             return
-        offset = self.chats[name][0].id if older and self.chats[name] else 0
+        if not older and name in self.loaded and name not in self.stale:
+            self.acknowledge()
+            return
+        if older and name in self.exhausted:
+            return
+        offset = (
+            self.chats[name][0].id
+            if older and name in self.loaded and self.chats[name]
+            else 0
+        )
+        self.loading.add(name)
 
         async def fetch():
             try:
                 rows = await self.remote.history(name, offset)
             except (OSError, ValueError, RuntimeError, RPCError) as exc:
-                self.query_one("#hint", Static).update(
-                    f"История {name}: {type(exc).__name__}. Повторите :more"
+                self.notify(
+                    f"История: {type(exc).__name__}. Повторите :more",
+                    severity="warning",
                 )
                 return
+            finally:
+                self.loading.discard(name)
+            if offset and not any(m.id < offset for m in rows):
+                self.exhausted.add(name)
+                if name == self.current and not self.listing:
+                    self.notify("Больше сообщений нет")
+                return
+            if (
+                not offset
+                and rows
+                and self.chats[name]
+                and self.chats[name][-1].id < min(m.id for m in rows)
+            ):
+                self.chats[name].clear()
             self.merge(name, rows)
             self.loaded.add(name)
-            if self.current == name and not self.listing:
-                self.redraw_chat()
-                if offset:
-                    self.query_one(VerticalScroll).scroll_home(animate=False)
-                if not rows:
-                    self.query_one("#hint", Static).update("Больше сообщений нет")
+            if not offset:
+                self.stale.discard(name)
+            if name != self.current or self.listing:
+                return
+            view = self.query_one(History)
+            height, y = view.virtual_size.height, view.scroll_y
+            self.redraw_chat(stay=bool(offset))
+            if offset:
+                self.call_after_refresh(self.restore_position, name, height, y)
+            else:
+                self.acknowledge()
 
-        self.query_one("#hint", Static).update("Загрузка истории…")
-        self.run_worker(fetch(), group=name, exclusive=True)
+        if not offset:
+            self.query_one("#hint", Static).update("Загрузка истории…")
+        self.run_worker(fetch())
 
     def action_folder(self, step):
         self.folder = (self.folder + step) % len(self.folders)
@@ -216,18 +367,56 @@ class TeleLog(App):
     def action_browse(self):
         self.show_list(overview=self.listing == "chats")
 
+    def open_reader(self):
+        rows = self.chats[self.current]
+        if not rows or self.current in self.loading:
+            return
+        self.feed_y = self.query_one(History).scroll_y
+        self.reading = self.post if self.post in rows else rows[-1]
+        self.feed_post = self.reading
+        self.draw_reader()
+
+    def draw_reader(self):
+        rows = self.chats[self.current]
+        post = self.reading
+        title = self.alias(self.current) or self.current
+        index = rows.index(post) + 1
+        self.query_one("#bar", Static).update(
+            f"{title}  /  {post.time:%H:%M:%S}  /  {index} из {len(rows)}"
+        )
+        self.query_one("#messages", Static).update(Text(post.body))
+        self.query_one("#hint", Static).update(
+            "↑↓ пост   PgUp/PgDn прокрутка   Esc назад"
+        )
+        self.query_one(History).scroll_home(animate=False)
+
+    def close_reader(self):
+        self.reading = None
+        if self.post is None and self.chats[self.current][-1] != self.feed_post:
+            self.post = self.feed_post
+        self.redraw_chat(stay=True)
+        self.call_after_refresh(
+            self.query_one(History).scroll_to, y=self.feed_y, animate=False
+        )
+
     def action_close_list(self):
         self.query_one(Input).focus()
+        if self.reading is not None:
+            self.close_reader()
+            return
         if self.current is None:
             self.show_list(overview=True)
         elif self.listing:
             self.redraw_chat()
+            self.load_history()
 
     @property
     def compact_view(self):
         return self.compact and self.style_mode != Mode.json and not self.listing
 
     def action_compact(self):
+        if self.reading is not None:
+            self.close_reader()
         if self.listing:
             return
         if self.style_mode == Mode.json:
@@ -244,6 +433,8 @@ class TeleLog(App):
         self.redraw_chat()
 
     def action_expand(self):
+        if self.reading is not None:
+            return
         rows = self.chats.get(self.current, [])
         if self.compact_view and rows:
             self.expanded = not self.expanded
@@ -259,12 +450,28 @@ class TeleLog(App):
 
     def action_move(self, step):
         rows = self.chats.get(self.current, [])
-        if self.compact_view and rows:
+        if self.reading is not None:
+            target = rows.index(self.reading) + step
+            if 0 <= target < len(rows):
+                self.reading = rows[target]
+                self.draw_reader()
+            return
+        if not self.listing and rows:
             index = rows.index(self.post) if self.post in rows else len(rows) - 1
+            if index == 0 and step < 0:
+                self.load_history(older=True)
+                return
             target = max(0, min(len(rows) - 1, index + step))
-            self.post = rows[target] if target < len(rows) - 1 else None
+            if target == index and step > 0:
+                self.post = None
+            elif not self.compact_view or target < len(rows) - 1:
+                self.post = rows[target]
+            else:
+                self.post = None
             self.expanded = False
             self.redraw_chat()
+            if self.post is None:
+                self.acknowledge()
             return
         if self.listing and self.matches:
             self.selection = (self.selection + step) % len(self.matches)
@@ -292,6 +499,7 @@ class TeleLog(App):
         return "" if value.startswith(":") else value.casefold()
 
     def show_list(self, reset=True, overview=False):
+        self.reading = None
         self.query_one(Input).focus()
         field = self.query_one(Input)
         if reset:
@@ -299,7 +507,7 @@ class TeleLog(App):
                 self.drafts[self.current] = field.value
             field.value = ""
             field.placeholder = (
-                "❯" if self.prefs.prompt else "Поиск по названию или :команда"
+                "" if self.prefs.prompt else "Поиск по названию или :команда"
             )
         self.listing = "folders" if overview else "chats"
         title, names = self.folders[self.folder]
@@ -357,10 +565,13 @@ class TeleLog(App):
             self.query_one(VerticalScroll).scroll_home(animate=False)
             self.call_after_refresh(self.follow_selection)
 
-    def redraw_chat(self, *, incoming=False):
+    def redraw_chat(self, *, incoming=False, stay=False):
+        if self.reading is not None:
+            return
         if self.current is None:
             return
         if self.listing:
+            self.boundary = None
             field = self.query_one(Input)
             field.placeholder = self.placeholder
             field.value = self.drafts.get(self.current, "")
@@ -381,6 +592,15 @@ class TeleLog(App):
             f"{prefix}{title}   /   {self.style_mode.value}   •   {len(rows)}"
         )
         view = self.query_one(VerticalScroll)
+        if (
+            self.remote
+            and self.boundary is None
+            and self.remote.unread.get(self.current)
+        ):
+            self.boundary = (
+                self.remote.read_max.get(self.current, 0),
+                self.remote.unread[self.current],
+            )
         lines = []
         for message in rows:
             if (
@@ -394,29 +614,40 @@ class TeleLog(App):
                 message = replace(message, sender=alias)
             lines.append(render(message, title, self.style_mode, self.palette))
         hint = HINT
+        width = max(4, view.scrollable_content_region.width or self.size.width - 4)
+        selected = rows.index(self.post) if self.post in rows else len(rows) - 1
         if self.compact_view and rows:
-            width = max(4, view.scrollable_content_region.width or self.size.width - 4)
-            selected = rows.index(self.post) if self.post in rows else len(rows) - 1
             lines = [
                 line
                 if i == selected and self.expanded
                 else preview(line, width, self.palette)
                 for i, line in enumerate(lines)
             ]
-            lines[selected].stylize(f"on {self.palette.post}")
             hint = (
-                "↑↓ пост   F8 "
+                "↑↓ пост   Enter читать   F8 "
                 + ("свернуть" if self.expanded else "раскрыть")
                 + "   F7 обычный вид   PgUp/PgDn прокрутка"
             )
-            if self.post is not None and not incoming:
-                y = sum(
-                    len(line.wrap(self.console, width)) + 1 for line in lines[:selected]
-                )
-                self.call_after_refresh(view.scroll_to, y=y, animate=False)
+        if self.boundary and self.style_mode != Mode.json:
+            last, count = self.boundary
+            for i, message in enumerate(rows):
+                if message.id > last and message.sender != "me":
+                    lines[i] = (
+                        Text(f"── Непрочитанные · {count} ──\n", self.palette.accent)
+                        + lines[i]
+                    )
+                    break
+        if rows and (self.compact_view or self.post is not None):
+            lines[selected].stylize(f"on {self.palette.post}")
+        if rows and self.post is not None and not incoming and not stay:
+            gap = int(self.compact_view)
+            y = sum(
+                len(line.wrap(self.console, width)) + gap for line in lines[:selected]
+            )
+            self.call_after_refresh(view.scroll_to, y=y, animate=False)
         separator = Text("\n\n" if self.compact_view else "\n")
         self.query_one("#messages", Static).update(separator.join(lines))
-        if not self.compact_view or self.post is None:
+        if not stay and self.post is None:
             view.scroll_end(animate=False)
         self.query_one("#hint", Static).display = self.prefs.hints
         self.query_one("#hint", Static).update(hint)
@@ -442,7 +673,11 @@ class TeleLog(App):
         if self.listing:
             self.move_page(-1)
         else:
-            self.query_one(VerticalScroll).scroll_page_up()
+            view = self.query_one(History)
+            if view.scroll_y <= 1:
+                self.load_history(older=True)
+            else:
+                view.scroll_page_up(animate=False)
 
     def action_down_page(self):
         if self.listing:
@@ -458,11 +693,13 @@ class TeleLog(App):
         self.action_move(target - self.selection)
 
     def switch(self, name):
+        self.reading = None
         field = self.query_one(Input)
         if not self.listing:
             self.drafts[self.current] = field.value
         self.post = None
         self.expanded = False
+        self.boundary = None
         self.current = name
         field.value = self.drafts.get(name, "")
         field.cursor_position = len(field.value)
@@ -490,6 +727,14 @@ class TeleLog(App):
                 else:
                     self.switch(key)
             return
+        if not value and not self.listing:
+            if self.reading is None:
+                self.open_reader()
+            else:
+                self.close_reader()
+            return
+        if self.reading is not None:
+            self.close_reader()
         event.input.value = ""
         if not value:
             return

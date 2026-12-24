@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, Mock
 from textual.widgets import Input
 
 from telelog.cli import TeleLog
-from telelog.telegram import Telegram
+from telelog.telegram import Telegram, convert
 
 
 def raw(number):
@@ -16,7 +16,13 @@ def raw(number):
 
 
 async def dialogs(limit):
-    yield SimpleNamespace(id=12, input_entity="peer", name="Тест", unread_count=2)
+    yield SimpleNamespace(
+        id=12,
+        input_entity="peer",
+        name="Тест",
+        unread_count=2,
+        dialog=SimpleNamespace(read_inbox_max_id=0),
+    )
 
 
 async def messages(peer, limit, offset_id):
@@ -30,6 +36,7 @@ def test_live_offline():
             iter_dialogs=dialogs,
             iter_messages=messages,
             send_message=AsyncMock(return_value=raw(3)),
+            send_read_acknowledge=AsyncMock(),
         )
         client.side_effect = AsyncMock(return_value=SimpleNamespace(filters=[]))
         remote = Telegram(client)
@@ -58,7 +65,7 @@ def test_live_offline():
             client.send_message.side_effect = OSError()
             await submit("draft")
             assert field.value == "draft"
-        client.remove_event_handler.assert_called_once()
+        assert client.remove_event_handler.call_count == 2
 
     asyncio.run(session())
 
@@ -119,7 +126,9 @@ def test_preferences_and_aliases():
             await command(":alias queue")
             await command(":set hints off")
             await pilot.press("f3", "f7")
-            assert field.placeholder == "❯"
+            prompt = app.query_one("#prompt")
+            assert prompt.display and not field.placeholder
+            assert field.content_region.x > prompt.content_region.right
             assert not app.query_one("#hint").display
             assert app.query_one("#bar", Static).content.startswith("queue")
             assert Preferences.load().aliases == {"-1000000000123": "queue"}
@@ -139,6 +148,104 @@ def test_preferences_and_aliases():
                 await pilot.press("enter")
             assert restored.query_one("#hint").display
             assert "TeleLog" in restored.query_one("#bar", Static).content
-            assert field.placeholder != "❯" and not Preferences.load().aliases
+            assert not restored.query_one("#prompt").display
+            assert field.placeholder and not Preferences.load().aliases
+
+    asyncio.run(session())
+
+
+def test_read_sync_and_automatic_paging():
+    from textual.widgets import Static
+
+    from telelog.cli import History
+    from telelog.model import Message
+
+    async def session():
+        client = Mock(send_read_acknowledge=AsyncMock())
+        remote = Telegram(client)
+        remote.names = {12: "news"}
+        remote.peers["news"] = "peer"
+        remote.unread["news"] = 56
+        remote.read_max["news"] = 44
+        remote.folders = [("Все", ["saved", "news"])]
+
+        def post(i):
+            return Message(datetime.now(UTC), "news", f"post {i}", i)
+
+        async def history(name, offset):
+            end = offset or 101
+            return [post(i) for i in range(max(1, end - 50), end)]
+
+        remote.history = AsyncMock(side_effect=history)
+        app = TeleLog(remote=remote, start="folders")
+        async with app.run_test(size=(100, 16)) as pilot:
+            await pilot.press("enter", "down", "enter")
+            await pilot.pause()
+            view = app.query_one(History)
+            assert remote.unread["news"] == 0
+            client.send_read_acknowledge.assert_awaited_once_with("peer", max_id=100)
+            assert (
+                "Непрочитанные · 56" in app.query_one("#messages", Static).content.plain
+            )
+            assert view.scroll_y > 0
+            view.scroll_to(y=0, animate=False)
+            await pilot.pause()
+            await pilot.pause()
+            assert len(app.chats["news"]) == 100
+            assert view.scroll_y == 50
+            app.receive("news", post(101))
+            await pilot.pause()
+            assert view.scroll_y == 50 and remote.unread["news"] == 1
+            view.scroll_end(animate=False)
+            await pilot.pause()
+            assert remote.unread["news"] == 0
+            app.receive("news", post(102))
+            await pilot.pause()
+            client.send_read_acknowledge.assert_awaited_with("peer", max_id=102)
+            await pilot.press("f1")
+            app.receive("news", post(103))
+            app.receive("news", post(104))
+            assert remote.unread["news"] == 2
+            read = client.add_event_handler.call_args_list[0].args[0]
+            await read(
+                SimpleNamespace(
+                    chat_id=12,
+                    contents=False,
+                    max_id=103,
+                    original_update=SimpleNamespace(still_unread_count=1),
+                )
+            )
+            assert remote.unread["news"] == 1
+            await pilot.press("escape")
+            await pilot.pause()
+            assert remote.unread["news"] == 0
+
+            client.send_read_acknowledge.side_effect = OSError()
+            app.receive("news", post(105))
+            await pilot.pause()
+            assert remote.unread["news"] == 1
+            await pilot.press("f1")
+
+            async def refresh(update):
+                update("news", 105, 0)
+
+            remote.refresh_counts = refresh
+            client.on_reconnected()
+            await pilot.pause()
+            assert remote.unread["news"] == 0
+
+    asyncio.run(session())
+
+
+def test_no_duplicate_requests_after_history_end():
+    async def session():
+        remote = Telegram(Mock())
+        remote.folders = [("Все", ["saved"])]
+        remote.history = AsyncMock(side_effect=[[convert(raw(1))], []])
+        app = TeleLog(remote=remote)
+        async with app.run_test() as pilot:
+            await pilot.press("pageup", "pageup", "pageup")
+            assert remote.history.await_count == 2
+            remote.history.assert_awaited_with("saved", 1)
 
     asyncio.run(session())
