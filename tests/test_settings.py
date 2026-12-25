@@ -42,9 +42,26 @@ def test_web_settings(monkeypatch):
             assert (
                 await client.get(api, headers={"Origin": "https://example.org"})
             ).status == 403
+            assert (
+                await client.delete(
+                    url + "logs", headers={"Origin": "https://example.org"}
+                )
+            ).status == 403
             base = (await (await client.get(api)).json())["values"]
+            for key, invalid in (
+                ("log_size_mb", 0),
+                ("log_backups", True),
+                ("log_level", "unknown"),
+                ("log_enabled", 1),
+            ):
+                response = await client.put(
+                    api, json={"base": base, "values": base | {key: invalid}}
+                )
+                assert response.status == 400
             assert "aliases" not in base
             values = base | {
+                "log_level": "WARNING",
+                "log_size_mb": 3,
                 "theme": "classic",
                 "mode": "minimal",
                 "compact": True,
@@ -61,6 +78,8 @@ def test_web_settings(monkeypatch):
             assert app.compact and field.value == "черновик"
             assert app.shortcuts["ctrl+n"] == "settings"
             assert Preferences.load().start == "saved"
+            assert Preferences.load().log_level == "WARNING"
+            assert (await client.delete(url + "logs")).status == 204
             assert Preferences.load().aliases == app.prefs.aliases
             assert (await client.put(api, json=payload)).status == 409
             field.value = ":settings"

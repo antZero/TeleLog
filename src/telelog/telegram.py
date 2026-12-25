@@ -1,10 +1,12 @@
 import asyncio
+import logging
 import os
 from getpass import getpass
 from pathlib import Path
 
 from telethon import TelegramClient, events, functions, utils
 
+from .diagnostics import record
 from .folders import build_folders
 from .i18n import startup_text
 from .media import attachment
@@ -139,27 +141,41 @@ class Telegram:
 
     async def stop_video(self):
         if self.video is not None:
-            await self.video.close()
-            self.video = None
+            video, self.video = self.video, None
+            await video.close()
 
     async def stream_video(self, name, item, on_error):
+        record("stream.fetch_metadata")
         raw = await self.media_message(name, item)
         if not raw.document.size:
+            record("stream.unknown_size", level=logging.WARNING)
             return False
         await self.stop_video()
-        self.video = VideoStream(self.client, raw, on_error)
+        video = self.video = VideoStream(self.client, raw, on_error)
+
+        def failed():
+            if self.video is video:
+                video.fail()
+
         try:
-            url = await self.video.start()
-            if await play(url):
+            url = await video.start()
+            if await play(url, failed):
                 try:
                     async with asyncio.timeout(20):
-                        await self.video.started.wait()
+                        await video.startup_done.wait()
                 except TimeoutError:
+                    record("stream.start_timeout", level=logging.ERROR, seconds=20)
+                    video.fail()
+                if video.failed.is_set():
                     await self.stop_video()
-                    on_error()
                 return True
-        except OSError:
-            pass
+        except OSError as exc:
+            record(
+                "stream.launch_failed",
+                level=logging.ERROR,
+                error=type(exc).__name__,
+                errno=exc.errno,
+            )
         await self.stop_video()
         return False
 

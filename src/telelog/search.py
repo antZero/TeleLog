@@ -12,6 +12,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Input, Static
 
 from .colors import Scheme
+from .diagnostics import record, timed
 
 
 async def results(remote, chats, sources, query):
@@ -33,7 +34,8 @@ async def results(remote, chats, sources, query):
 
     async def advance(name):
         async with limit:
-            item = await anext(streams[name], None)
+            with timed("chat.search_next"):
+                item = await anext(streams[name], None)
         if item is None:
             heads.pop(name, None)
         else:
@@ -98,6 +100,7 @@ class SearchScreen(ModalScreen):
             self.start(term)
 
     def start(self, term):
+        record("chat.search")
         self.query_text = term
         self.hits = []
         self.index = -1
@@ -145,7 +148,8 @@ class SearchScreen(ModalScreen):
                 self.hits.append(hit)
             hit = self.hits[target]
             if self.app.remote:
-                rows = await self.app.remote.context(hit.source, hit.id)
+                with timed("chat.context"):
+                    rows = await self.app.remote.context(hit.source, hit.id)
                 rows = [post for post in rows if post.id != hit.id] + [hit]
                 rows.sort(key=lambda post: post.id)
             else:

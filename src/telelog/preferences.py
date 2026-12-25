@@ -13,6 +13,10 @@ from .startup import Start, legacy_start
 
 @dataclass
 class Preferences:
+    log_enabled: bool = True
+    log_level: str = "INFO"
+    log_size_mb: int = 1
+    log_backups: int = 2
     language: str = "ru"
     theme: Scheme = Scheme.terminal
     start: Start = Start.folders
@@ -64,6 +68,14 @@ class Preferences:
         prefs = cls(**data)
         if prefs.language not in LANGUAGES:
             raise ValueError("Unsupported language")
+        if (
+            prefs.log_level not in ("DEBUG", "INFO", "WARNING", "ERROR")
+            or type(prefs.log_size_mb) is not int
+            or not 1 <= prefs.log_size_mb <= 100
+            or type(prefs.log_backups) is not int
+            or not 1 <= prefs.log_backups <= 10
+        ):
+            raise ValueError("Invalid log settings")
         prefs.theme = Scheme(prefs.theme)
         prefs.start = Start(prefs.start)
         validate_feeds(prefs.feeds)
@@ -75,6 +87,7 @@ class Preferences:
         if any(
             type(v) is not bool
             for v in (
+                prefs.log_enabled,
                 prefs.brand,
                 prefs.hints,
                 prefs.prompt,

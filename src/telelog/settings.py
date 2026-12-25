@@ -12,6 +12,7 @@ from importlib.resources import files
 from aiohttp import web
 
 from .colors import PALETTES
+from .diagnostics import Diagnostics, failure, journal
 from .i18n import LANGUAGES, error_text
 from .media import Gallery
 from .search import SearchScreen
@@ -35,6 +36,7 @@ class SettingsServer:
         if not self.runner:
             site = web.Application(client_max_size=65536)
             site.router.add_get("/", self.page)
+            site.router.add_delete("/logs", self.api)
             site.router.add_get("/feeds", self.api)
             site.router.add_put("/feeds", self.api)
             site.router.add_get("/settings", self.api)
@@ -95,7 +97,7 @@ class SettingsServer:
             return json.dumps(value).replace("<", r"\u003c")
 
         return web.Response(
-            text=re.sub(r"{{(html|js):(web_\w+)}}", localize, template),
+            text=re.sub(r"{{(html|js):((?:web_|log_)\w+)}}", localize, template),
             content_type="text/html",
             headers={
                 "Cache-Control": "no-store",
@@ -143,7 +145,7 @@ class SettingsServer:
                 data = await request.json()
                 current = self.feed_data()
                 if data["base"] != current or isinstance(
-                    self.app.screen, (Gallery, SearchScreen)
+                    self.app.screen, (Gallery, SearchScreen, Diagnostics)
                 ):
                     raise web.HTTPConflict(text=self.app.tr("folder_changed"))
                 feeds = data["feeds"]
@@ -157,6 +159,7 @@ class SettingsServer:
             except (TypeError, ValueError, KeyError) as exc:
                 raise web.HTTPBadRequest(text=error_text(exc, self.app.tr)) from exc
             except OSError as exc:
+                failure("config.save_failed", exc)
                 raise web.HTTPInternalServerError(
                     text=self.app.tr("feeds_error")
                 ) from exc
@@ -172,6 +175,12 @@ class SettingsServer:
         ):
             raise web.HTTPForbidden()
         self.touch()
+        if request.path == "/logs":
+            try:
+                journal.clear()
+            except OSError as exc:
+                raise web.HTTPInternalServerError() from exc
+            return web.Response(status=204)
         if request.path == "/feeds":
             return await self.feed_api(request)
         if request.method == "PUT":
@@ -182,7 +191,7 @@ class SettingsServer:
                 current = self.snapshot()
                 if payload["base"] != current:
                     raise web.HTTPConflict(text=self.app.tr("changed"))
-                if isinstance(self.app.screen, (Gallery, SearchScreen)):
+                if isinstance(self.app.screen, (Gallery, SearchScreen, Diagnostics)):
                     raise web.HTTPConflict(text=self.app.tr("close_gallery"))
                 data = payload["values"]
                 if (
@@ -212,6 +221,7 @@ class SettingsServer:
             except (KeyError, AttributeError, TypeError, ValueError) as exc:
                 raise web.HTTPBadRequest(text=error_text(exc, self.app.tr)) from exc
             except OSError as exc:
+                failure("config.save_failed", exc)
                 raise web.HTTPInternalServerError(
                     text=self.app.tr("settings_error")
                 ) from exc

@@ -1,12 +1,16 @@
 """Serve a single Telegram video to a local media player."""
 
 import asyncio
+import logging
 import secrets
 import shutil
 import sys
+import time
 
 from aiohttp import web
 from telethon.errors import RPCError
+
+from .diagnostics import record
 
 BLOCK = 128 * 1024
 
@@ -33,6 +37,9 @@ def byte_range(header, size):
 class VideoStream:
     def __init__(self, client, raw, on_error):
         self.started = asyncio.Event()
+        self.failed = asyncio.Event()
+        self.startup_done = asyncio.Event()
+        self.created = time.monotonic()
         self.client = client
         self.raw = raw
         self.on_error = on_error
@@ -47,11 +54,13 @@ class VideoStream:
         await self.runner.setup()
         site = web.TCPSite(self.runner, "127.0.0.1", 0)
         await site.start()
+        record("stream.ready", bytes=self.raw.document.size)
         port = self.runner.addresses[0][1]
         return f"http://127.0.0.1:{port}{self.path}"
 
     async def close(self):
         await self.runner.cleanup()
+        record("stream.closed")
 
     async def serve(self, request):
         doc = self.raw.document
@@ -59,6 +68,7 @@ class VideoStream:
         try:
             start, stop = byte_range(header, doc.size)
         except ValueError:
+            record("stream.range_invalid", level=logging.WARNING)
             raise web.HTTPRequestRangeNotSatisfiable(
                 headers={"Content-Range": f"bytes */{doc.size}"}
             ) from None
@@ -70,6 +80,7 @@ class VideoStream:
         }
         if header is not None:
             headers["Content-Range"] = f"bytes {start}-{stop - 1}/{doc.size}"
+        record("stream.request", method=request.method, start=start, stop=stop)
         response = web.StreamResponse(status=206 if header else 200, headers=headers)
         await response.prepare(request)
         if request.method == "HEAD":
@@ -88,27 +99,120 @@ class VideoStream:
                     data = chunk[max(0, start - offset) : stop - offset]
                     if data:
                         await response.write(data)
-                        self.started.set()
+                        if not self.started.is_set():
+                            record(
+                                "stream.first_bytes",
+                                bytes=len(data),
+                                elapsed_ms=int(
+                                    (time.monotonic() - self.created) * 1000
+                                ),
+                            )
+                            self.started.set()
+                            self.startup_done.set()
                     offset += len(chunk)
                 if offset < stop:
                     raise OSError("Incomplete video")
-        except (OSError, RuntimeError, ValueError, RPCError):
+            record("stream.complete", bytes=stop - start)
+        except asyncio.CancelledError:
+            record("stream.request_cancelled", offset=offset)
+            raise
+        except (OSError, RuntimeError, ValueError, RPCError) as exc:
+            record(
+                "stream.read_failed",
+                level=logging.ERROR,
+                error=type(exc).__name__,
+                offset=offset,
+            )
             if request.transport and not request.transport.is_closing():
                 request.transport.close()
-                self.on_error()
+                self.fail()
         return response
 
+    def fail(self):
+        if not self.failed.is_set():
+            self.failed.set()
+            self.startup_done.set()
+            self.on_error()
 
-async def play(url):
+
+_monitors = set()
+
+
+async def monitor(proc, name):
+    # Player output may contain the private stream URL. Only log known categories.
+    started = time.monotonic()
+    errors = set()
+    if getattr(proc, "stdout", None) is not None:
+        while chunk := await proc.stdout.read(4096):
+            text = chunk.decode("utf-8", "replace").lower()
+            for kind, terms in (
+                (
+                    "decoder",
+                    (
+                        "missing decoder",
+                        "no decoder",
+                        "missing plugin",
+                        "no suitable decoder",
+                        "отсутствует декодер",
+                    ),
+                ),
+                (
+                    "display",
+                    (
+                        "cannot open display",
+                        "could not initialise",
+                        "failed to create video output",
+                        "could not initialize",
+                    ),
+                ),
+                (
+                    "connection",
+                    ("connection refused", "failed to connect", "connection reset"),
+                ),
+                ("timeout", ("timed out", "timeout")),
+                (
+                    "format",
+                    (
+                        "invalid data",
+                        "could not determine type",
+                        "not-negotiated",
+                        "corrupt",
+                    ),
+                ),
+                ("player_error", ("error ", "error:", "ошибка:")),
+            ):
+                if kind not in errors and any(term in text for term in terms):
+                    errors.add(kind)
+                    record(
+                        "player.diagnostic",
+                        level=logging.WARNING,
+                        player=name,
+                        reason=kind,
+                    )
+    code = await proc.wait()
+    ok = code == 0 and not (name == "gst-play-1.0" and "player_error" in errors)
+    record(
+        "player.exit",
+        level=logging.INFO if ok else logging.ERROR,
+        player=name,
+        code=code,
+        elapsed_ms=int((time.monotonic() - started) * 1000),
+    )
+    return ok
+
+
+async def play(url, on_failure=None):
     # A URL passed to xdg-open would normally launch the browser.
     for name in ("mpv", "vlc", "celluloid", "gst-play-1.0"):
         if executable := shutil.which(name):
             break
     else:
         if sys.platform != "darwin":
+            record("player.not_found", level=logging.WARNING)
             return False
         executable = "open"
         name = "quicktime"
+    record("player.launch", player=name)
     proc = await asyncio.create_subprocess_exec(
         executable,
         *(
@@ -119,12 +223,21 @@ async def play(url):
             else []
         ),
         url,
-        stdout=asyncio.subprocess.DEVNULL,
-        stderr=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.STDOUT,
         stdin=asyncio.subprocess.DEVNULL,
     )
-    try:
-        async with asyncio.timeout(0.5):
-            return await proc.wait() == 0
-    except TimeoutError:
-        return True
+    task = asyncio.create_task(monitor(proc, name))
+    _monitors.add(task)
+    task.add_done_callback(_monitors.discard)
+    done, _ = await asyncio.wait([task], timeout=0.5)
+    if done:
+        return task.result()
+
+    def finished(result):
+        if not result.cancelled() and not result.result() and on_failure:
+            on_failure()
+
+    task.add_done_callback(finished)
+    record("player.running", player=name)
+    return True

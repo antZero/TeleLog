@@ -1,9 +1,11 @@
 import asyncio
+import logging
 import os
 import sys
 from dataclasses import replace
 from datetime import datetime
 from getpass import getpass
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Annotated
@@ -14,9 +16,11 @@ from telethon.errors import RPCError
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal, VerticalScroll
 from textual.widgets import Input, Static
+from textual.worker import WorkerFailed
 
 from .colors import PALETTES, Scheme, validate_colors
 from .demo import Demo, DemoPreferences
+from .diagnostics import Diagnostics, failure, journal, record, timed
 from .feeds import Feed, timeline, update_options, validate_feeds
 from .history import Messages
 from .i18n import LANGUAGES, error_text, startup_text
@@ -30,6 +34,11 @@ from .shortcuts import ACTIONS, bindings, key_label
 from .startup import Start
 from .telegram import Telegram, client_for_user
 
+try:
+    VERSION = version("telelog")
+except PackageNotFoundError:
+    VERSION = "unknown"
+
 
 class CommandInput(Input):
     async def on_key(self, event):
@@ -41,7 +50,8 @@ class CommandInput(Input):
         if event.key == "left" and name == "browse" and self.app.reading is not None:
             self.app.close_reader()
             return
-        await self.app.run_action(ACTIONS[name][0])
+        with timed("ui.action", action=name):
+            await self.app.run_action(ACTIONS[name][0])
 
 
 class History(VerticalScroll, can_focus=False):
@@ -208,6 +218,7 @@ class TeleLog(App):
             feed_dedup=update_options(updated, folder, self.prefs.feed_dedup, dedup),
         )
         prefs.save()
+        record("feed.saved", count=len(feeds))
         members_changed = isinstance(self.current, Feed) and (
             self.prefs.feeds.get(folder, {}).get(self.current.title)
             != feeds.get(self.current.title)
@@ -322,7 +333,8 @@ class TeleLog(App):
     def persist(self):
         try:
             self.prefs.save()
-        except OSError:
+        except OSError as exc:
+            failure("config.save_failed", exc)
             self.notify(self.tr("settings_error"), severity="error")
 
     def refresh_view(self):
@@ -332,6 +344,57 @@ class TeleLog(App):
         else:
             self.query_one(Input).placeholder = self.placeholder
             self.redraw_chat()
+
+    def _handle_exception(self, error):
+        failure(
+            "app.unhandled", error.error if isinstance(error, WorkerFailed) else error
+        )
+        super()._handle_exception(error)
+
+    def log_command(self, value):
+        match value.split():
+            case [":logs", "clear"]:
+                try:
+                    journal.clear()
+                except OSError:
+                    self.notify(self.tr("log_clear_error"), severity="error")
+                else:
+                    self.notify(self.tr("log_cleared"))
+            case [":logs"]:
+                self.show_logs()
+            case [":logs", level] if level.upper() in (
+                "DEBUG",
+                "INFO",
+                "WARNING",
+                "ERROR",
+            ):
+                self.show_logs(getattr(logging, level.upper()))
+            case [":debug", state] if state in ("on", "off"):
+                prefs = replace(
+                    self.prefs,
+                    log_level="DEBUG" if state == "on" else "INFO",
+                    log_enabled=True if state == "on" else self.prefs.log_enabled,
+                )
+                try:
+                    prefs.save()
+                except OSError:
+                    self.notify(self.tr("settings_error"), severity="error")
+                    return
+                self.prefs = prefs
+                journal.configure(prefs, self.demo)
+                record("config.logging", threshold=prefs.log_level)
+                self.notify(self.tr("log_level", prefs.log_level))
+            case _:
+                self.notify(":logs [debug|info|warning|error|clear]   :debug on|off")
+
+    def show_logs(self, minimum=logging.DEBUG):
+        def restore(_):
+            if self.listing == "chats":
+                self.refresh_chats()
+            elif not self.listing and self.reading is None:
+                self.redraw_chat(stay=True)
+
+        self.push_screen(Diagnostics(minimum), restore)
 
     def action_find(self, initial=""):
         if self.listing or self.current is None:
@@ -370,6 +433,8 @@ class TeleLog(App):
 
     def apply_settings(self, prefs, scheme, mode, compact):
         self.prefs = prefs
+        journal.configure(prefs, self.demo)
+        record("config.applied", theme=scheme.value, mode=mode.value)
         self.scheme = scheme
         self.shortcuts = bindings(prefs.shortcuts)
         if (mode, compact) != (self.style_mode, self.compact):
@@ -432,6 +497,15 @@ class TeleLog(App):
         self.screen.set_class(self.scheme != Scheme.classic, "quiet")
 
     def on_mount(self):
+        journal.configure(self.prefs, self.demo)
+        record(
+            "session.start",
+            version=VERSION,
+            platform=sys.platform,
+            folders=len(self.folders),
+            chats=len(self.chats),
+            mode="live" if self.remote and not self.demo else "demo",
+        )
         self.query_one("#transfer").display = False
         self.query_one("#reply").display = False
         self.query_one("#prompt").display = self.prefs.prompt
@@ -481,6 +555,7 @@ class TeleLog(App):
             self.notify(":demo next | auto | stop | sync")
 
     async def on_unmount(self):
+        record("session.stop")
         await self.settings_server.close()
         if self.demo:
             await self.remote.stop_video()
@@ -512,7 +587,7 @@ class TeleLog(App):
             if (
                 previous
                 and (previous != self.reading or previous.copies != self.reading.copies)
-                and not isinstance(self.screen, (Gallery, SearchScreen))
+                and not isinstance(self.screen, (Gallery, SearchScreen, Diagnostics))
             ):
                 self.draw_reader(stay=True)
         if self.showing(name) and any(m.album for m in messages):
@@ -529,9 +604,12 @@ class TeleLog(App):
                     setattr(self, attr, albums[previous.album])
 
     def reconnect(self):
+        record("auth.reconnected")
+
         async def sync():
             try:
-                await self.remote.refresh_counts(self.read_update)
+                with timed("folder.refresh"):
+                    await self.remote.refresh_counts(self.read_update)
                 self.stale.update(self.loaded)
                 self.exhausted.clear()
                 if not self.listing and self.at_end():
@@ -542,6 +620,7 @@ class TeleLog(App):
         self.run_worker(sync(), group="reconnect", exclusive=True)
 
     def read_update(self, name, max_id, count):
+        record("chat.read_update", level=logging.DEBUG, remaining=count)
         if max_id < self.remote.read_max.get(name, 0):
             return
         self.remote.read_max[name] = max_id
@@ -587,7 +666,8 @@ class TeleLog(App):
             try:
                 while self.acknowledging[name] > self.remote.read_max.get(name, 0):
                     target = self.acknowledging[name]
-                    await self.remote.acknowledge(name, target)
+                    with timed("chat.acknowledge"):
+                        await self.remote.acknowledge(name, target)
                     if self.remote.read_max.get(name, 0) < target:
                         remaining = sum(
                             m.id > target and m.sender != "me" for m in self.chats[name]
@@ -604,7 +684,9 @@ class TeleLog(App):
         self.run_worker(send())
 
     def at_end(self):
-        if self.reading is not None or isinstance(self.screen, (Gallery, SearchScreen)):
+        if self.reading is not None or isinstance(
+            self.screen, (Gallery, SearchScreen, Diagnostics)
+        ):
             return False
         view = self.query_one(History)
         return view.scroll_y >= view.max_scroll_y and not (
@@ -613,7 +695,7 @@ class TeleLog(App):
 
     def scrolled(self, old, new):
         if (
-            isinstance(self.screen, SearchScreen)
+            isinstance(self.screen, (SearchScreen, Diagnostics))
             or self.reading is not None
             or self.listing
             or not self.current
@@ -625,6 +707,7 @@ class TeleLog(App):
             self.acknowledge()
 
     def receive(self, name, message):
+        record("chat.received", level=logging.DEBUG, index=self.numbers.get(name))
         if any(m.id == message.id for m in self.chats[name]):
             return
         self.merge(name, [message])
@@ -638,7 +721,7 @@ class TeleLog(App):
             self.refresh_chats()
         elif not self.listing and self.showing(name):
             if self.reading is not None or isinstance(
-                self.screen, (Gallery, SearchScreen)
+                self.screen, (Gallery, SearchScreen, Diagnostics)
             ):
                 return
             follow = self.at_end()
@@ -696,7 +779,11 @@ class TeleLog(App):
         async def fetch():
             try:
                 async with self.feed_limit:
-                    rows = await self.remote.history(name, offset)
+                    with timed(
+                        "chat.history", older=older, index=self.numbers.get(name)
+                    ):
+                        rows = await self.remote.history(name, offset)
+                    record("chat.loaded", level=logging.DEBUG, count=len(rows))
             except (OSError, ValueError, RuntimeError, RPCError) as exc:
                 self.notify(
                     self.tr("history_error", type(exc).__name__),
@@ -727,7 +814,7 @@ class TeleLog(App):
                 not self.showing(name)
                 or self.listing
                 or self.reading is not None
-                or isinstance(self.screen, (Gallery, SearchScreen))
+                or isinstance(self.screen, (Gallery, SearchScreen, Diagnostics))
             ):
                 return
             view = self.query_one(History)
@@ -751,9 +838,10 @@ class TeleLog(App):
 
     def posts(self):
         if isinstance(self.current, Feed):
-            return timeline(
-                self.chats, self.sources(self.current), self.dedup_enabled()
-            )
+            with timed("feed.timeline"):
+                return timeline(
+                    self.chats, self.sources(self.current), self.dedup_enabled()
+                )
         return group_posts(self.chats.get(self.current, []))
 
     def selected_items(self):
@@ -788,13 +876,15 @@ class TeleLog(App):
         if not path.exists():
             partial = path.with_suffix(".part")
             if self.remote:
-                await self.remote.download(name, item, partial, preview, progress)
+                with timed("attachment.fetch", kind=item.kind, preview=preview):
+                    await self.remote.download(name, item, partial, preview, progress)
             else:
                 demo_photo(partial, item.message_id)
             partial.replace(path)
         return path
 
     def action_preview(self):
+        record("attachment.preview")
         items = self.selected_items()
         if not items:
             self.notify(self.tr("no_media"))
@@ -811,7 +901,9 @@ class TeleLog(App):
         self.push_screen(Gallery(items, download, name), restore)
 
     def open_item(self, item, *, stream=True, source=None):
+        record("attachment.open", kind=item.kind, stream=stream)
         if not item.suffix:
+            record("attachment.unsupported", level=logging.WARNING)
             self.notify(self.tr("unsupported"), severity="warning")
             return
         name = source or self.current
@@ -819,6 +911,7 @@ class TeleLog(App):
             name = (self.reading or self.post or self.posts()[-1]).source
 
         if self.opening is not None:
+            record("attachment.busy", level=logging.WARNING)
             self.notify(
                 self.tr("downloading")
                 if self.opening == (name, item)
@@ -829,28 +922,49 @@ class TeleLog(App):
         self.update_transfer(self.tr("download_start"))
 
         async def launch():
+            failed = False
             try:
                 if stream and item.kind == "VIDEO" and self.remote:
                     self.update_transfer(self.tr("stream_start"))
 
                     def report_error():
+                        nonlocal failed
+                        failed = True
+                        record("stream.failed", level=logging.ERROR)
                         self.notify(
                             self.tr("stream_error"),
                             severity="warning",
+                            timeout=12,
                         )
 
                     if await self.remote.stream_video(name, item, report_error):
+                        if not failed:
+                            record("stream.handoff")
+                            self.notify(self.tr("stream_handoff"), timeout=4)
                         return
+                    record("stream.fallback", level=logging.WARNING)
                     self.notify(self.tr("no_player"))
+                record("attachment.download")
+                self.update_transfer(self.tr("download_start"))
                 path = await self.download_item(
                     name, item, False, self.download_progress
                 )
+                record("attachment.ready")
                 self.update_transfer(self.tr("launch"))
                 await open_file(path)
+                record("attachment.handoff")
             except (OSError, ValueError, RuntimeError, RPCError) as exc:
+                record(
+                    "attachment.error",
+                    level=logging.ERROR,
+                    error=type(exc).__name__,
+                    errno=getattr(exc, "errno", None),
+                )
                 self.notify(
-                    self.tr("transfer_error", self.transfer, type(exc).__name__),
+                    self.tr("transfer_error", self.transfer, type(exc).__name__)
+                    + " · :logs",
                     severity="error",
+                    timeout=12,
                 )
             finally:
                 self.opening = None
@@ -860,6 +974,8 @@ class TeleLog(App):
 
     def action_external(self, *, stream=True):
         items = self.selected_items()
+        if not items:
+            record("attachment.none", level=logging.WARNING)
         if items:
             self.open_item(items[0], stream=stream)
         else:
@@ -1002,7 +1118,9 @@ class TeleLog(App):
             self.redraw_chat()
 
     def resize_history(self):
-        if not self.listing and not isinstance(self.screen, (Gallery, SearchScreen)):
+        if not self.listing and not isinstance(
+            self.screen, (Gallery, SearchScreen, Diagnostics)
+        ):
             self.redraw_chat()
 
     def action_move(self, step):
@@ -1073,6 +1191,8 @@ class TeleLog(App):
         return "" if value.startswith(":") else value.casefold()
 
     def refresh_chats(self):
+        if isinstance(self.screen, Diagnostics):
+            return
         active = self.matches[self.selection] if self.matches else None
         self.show_list(reset=False, active=active)
         self.call_after_refresh(self.follow_selection)
@@ -1087,6 +1207,8 @@ class TeleLog(App):
             field.value = ""
             field.placeholder = "" if self.prefs.prompt else self.tr("search")
         self.listing = "folders" if overview else "chats"
+        if reset:
+            record("folder.open", view=self.listing, index=self.folder)
         self.query_one("#reply").display = False
         _, names = self.folders[self.folder]
         unread = self.remote.unread if self.remote else {}
@@ -1295,6 +1417,7 @@ class TeleLog(App):
         self.set_mode(modes[(modes.index(self.style_mode) + step) % len(modes)])
 
     def set_mode(self, mode):
+        record("ui.mode", mode=mode.value)
         self.style_mode = mode
         if self.prefs.remember:
             self.prefs.mode = mode
@@ -1331,6 +1454,10 @@ class TeleLog(App):
         self.action_move(target - self.selection)
 
     def switch(self, name):
+        if isinstance(name, Feed):
+            record("feed.open", folder=self.folder, sources=len(self.sources(name)))
+        else:
+            record("chat.open", folder=self.folder, index=self.numbers.get(name))
         self.reading = None
         field = self.query_one(Input)
         if not self.listing:
@@ -1365,6 +1492,15 @@ class TeleLog(App):
 
     async def on_input_submitted(self, event: Input.Submitted):
         value = event.value.strip()
+        if value.startswith(":") and not value.startswith("::"):
+            # Only known commands, never arbitrary input or command arguments.
+            command = value.split(maxsplit=1)[0]
+            if command in self.tr("help").split() or command in (
+                ":demo",
+                ":compact",
+                ":back",
+            ):
+                record("ui.command", level=logging.DEBUG, command=command)
         if self.listing and not value.startswith(":"):
             if self.matches:
                 key = self.matches[self.selection]
@@ -1379,6 +1515,10 @@ class TeleLog(App):
                 self.action_expand()
             else:
                 self.action_reader()
+            return
+        if value.split(maxsplit=1)[:1] in ([":logs"], [":debug"]):
+            event.input.value = ""
+            self.log_command(value)
             return
         if value == ":reply":
             event.input.value = ""
@@ -1438,7 +1578,9 @@ class TeleLog(App):
                 name = self.current
                 hint.update(self.tr("sending"))
                 try:
-                    sent = await self.remote.send(name, body, reply_to=reply_id)
+                    with timed("chat.send"):
+                        sent = await self.remote.send(name, body, reply_to=reply_id)
+                    record("chat.sent", reply=bool(reply_id))
                 except (OSError, ValueError, RuntimeError, RPCError) as exc:
                     event.input.value = value
                     hint.update(self.tr("send_error", type(exc).__name__))
@@ -1613,6 +1755,7 @@ class TeleLog(App):
 
 
 async def live_session(mode, start, scheme, prefs):
+    record("auth.connecting")
     client, remember = client_for_user(prefs.tr)
     try:
         await client.start(
@@ -1620,15 +1763,18 @@ async def live_session(mode, start, scheme, prefs):
             code_callback=lambda: getpass(prefs.tr("code")),
             password=lambda: getpass(prefs.tr("password")),
         )
+        record("auth.connected")
         remember()
         remote = Telegram(client, prefs.tr)
-        await remote.dialogs()
+        with timed("folder.load"):
+            await remote.dialogs()
         try:
             await TeleLog(mode, remote, start, scheme, prefs).run_async()
         finally:
             await remote.stop_video()
     finally:
         await client.disconnect()
+        record("auth.disconnected")
 
 
 def run(
@@ -1654,6 +1800,8 @@ def run(
                 "config_error", (DemoPreferences if demo else Preferences).path()
             )
         ) from exc
+    journal.configure(prefs, demo)
+    record("config.loaded")
     if live:
         use_project_interpreter()
         try:
@@ -1663,6 +1811,7 @@ def run(
                 )
             )
         except (EOFError, OSError, ValueError, RuntimeError, RPCError) as exc:
+            failure("auth.session_failed", exc)
             typer.echo(
                 prefs.tr("telegram_error", type(exc).__name__),
                 err=True,
@@ -1684,4 +1833,10 @@ def use_project_interpreter():
 
 
 def main():
-    typer.run(run)
+    try:
+        typer.run(run)
+    except Exception as exc:
+        failure("app.unhandled", exc)
+        raise
+    finally:
+        journal.close()

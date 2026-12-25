@@ -222,6 +222,24 @@ Select a video and press **Ctrl+O** or type `:open`. TeleLog tries mpv, VLC, Cel
 
 The player reads from a temporary HTTP address on 127.0.0.1. TeleLog requests Telegram data in 128 KiB blocks and supports HTTP byte ranges for seeking. Playback may buffer on slow connections. If no video data reaches the player within 20 seconds of launch, the stream closes. The gst-play fallback uses a basic video window without interactive keyboard controls. Closing the player stops its requests. The address stays valid until another stream starts or you quit TeleLog. Keep the client running during playback.
 
+## Diagnostics
+
+Open **Settings → Diagnostics** (F12) to enable or disable logging, set the minimum level, adjust the file size (1–100 MiB) and keep 1–10 backups. Changes apply as soon as you save. The defaults are INFO, 1 MiB and two backups.
+
+| Command | Action |
+| --- | --- |
+| `:logs` | Show the latest 200 events in this session. Press Esc to return. |
+| `:logs error` | Show errors only. You can also filter by minimum level with `:logs warning`, `:logs info` or `:logs debug`. |
+| `:debug on` | Enable logging and save DEBUG as the minimum level. |
+| `:debug off` | Save INFO as the minimum level. |
+| `:logs clear` | Immediately delete the current mode's log and backups and clear the in-memory history. |
+
+For a slow action, enable DEBUG **before** reproducing it. Look for `elapsed_ms` on navigation, history, search, feed and download events. DEBUG records action names without the typed text or command arguments. Stack traces contain filenames, line numbers and function names without exception messages or local variables.
+
+After Ctrl+O, look for the player launch, byte range requests, first bytes sent, fallback downloads and the player exit code. Sending bytes does not confirm that a frame appeared. TeleLog records recognized player errors by category and omits raw player output, media URLs and message text.
+
+To follow the persistent log in another terminal, run `tail -f ~/.local/state/telelog/telelog.log`. Demo mode uses a separate `demo.log` in the same directory. If the file is unavailable, the in-app log still works.
+
 ## Single-post reader
 
 Press **F9** in either view or **Enter** with an empty input in full view to read the selected post by itself. Use **↑** and **↓** to move between loaded posts and **PgUp** and **PgDn** to scroll through a long post. Press **Esc** or **←** (with empty input) to return to the original selection and scroll position. Incoming messages do not interrupt reading. Enter with text in the input still sends the message.

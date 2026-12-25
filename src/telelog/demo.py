@@ -8,6 +8,7 @@ from importlib.resources import files
 
 from aiohttp import web
 
+from .diagnostics import record
 from .media import demo_photo
 from .model import Attachment, Message
 from .preferences import Preferences
@@ -343,6 +344,7 @@ class Demo:
         path = "/" + secrets.token_urlsafe(32) + "/demo.webm"
 
         async def serve(request):
+            record("demo.video_request", method=request.method)
             return web.FileResponse(files("telelog").joinpath("demo.webm"))
 
         app = web.Application()
@@ -352,7 +354,7 @@ class Demo:
         try:
             await web.TCPSite(self.video, "127.0.0.1", 0).start()
             url = f"http://127.0.0.1:{self.video.addresses[0][1]}{path}"
-            if await play(url):
+            if await play(url, on_error):
                 return True
         except OSError:
             pass

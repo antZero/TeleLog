@@ -53,7 +53,7 @@ nav{flex-wrap:wrap}
 <main>
 <header><b>&gt;_</b> TeleLog <span>Configure your logging infrastructure.</span></header>
 <h1>{{html:web_settings}}</h1>
-<nav aria-label="{{html:web_sections}}"><button aria-pressed="true">{{html:web_general}}</button><button>{{html:web_appearance}}</button><button>{{html:web_controls}}</button><button>{{html:web_feeds}}</button></nav>
+<nav aria-label="{{html:web_sections}}"><button aria-pressed="true">{{html:web_general}}</button><button>{{html:web_appearance}}</button><button>{{html:web_controls}}</button><button>{{html:web_feeds}}</button><button>{{html:web_diagnostics}}</button></nav>
 <div>
 <section>
 <label>{{html:web_language}}<select id="language">{{options}}</select></label>
@@ -95,6 +95,16 @@ nav{flex-wrap:wrap}
 <p id="feedCount"></p>
 <section id="sources"></section>
 <p><button id="deleteFeed">{{html:web_delete}}</button></p>
+</div>
+<div hidden>
+<section>
+<label>{{html:web_logging}}<input type="checkbox" id="log_enabled"></label>
+<label>{{html:web_level}}<select id="log_level"><option>DEBUG</option><option>INFO</option><option>WARNING</option><option>ERROR</option></select></label>
+<label>{{html:web_size}}<input type="number" min="1" max="100" id="log_size_mb"></label>
+<label>{{html:web_backups}}<input type="number" min="1" max="10" id="log_backups"></label>
+</section>
+<p>{{html:web_log_note}}</p>
+<button id="clearLogs">{{html:web_clear_logs}}</button>
 </div>
 <footer><output id="status" role="status">{{html:web_connecting}}</output><button id="reload">{{html:web_reload}}</button><button id="save" disabled>{{html:web_save}}</button></footer>
 </main>
@@ -162,7 +172,8 @@ function read(){
   if(key==='colors') data.colors=colors
   else if(key==='shortcuts'){
    for(const action of Object.keys(base.shortcuts)) data.shortcuts[action]=el('key-'+action).value.trim()
-  }else data[key]=typeof base[key]==='boolean'?el(key).checked:el(key).value
+  }else if(typeof base[key]==='number') data[key]=el(key).valueAsNumber
+  else data[key]=typeof base[key]==='boolean'?el(key).checked:el(key).value
  }
  return data
 }
@@ -198,6 +209,14 @@ function preview(){
 }
 function statusText(text,error=false){
  el('status').textContent=text; el('status').classList.toggle('error',error)
+}
+el('clearLogs').onclick=async()=>{
+ if(!confirm({{js:web_confirm_clear}})) return
+ try {
+  const response=await fetch('/logs',{method:'DELETE',headers:{Authorization:'Bearer '+token}})
+  if(!response.ok) throw Error()
+  statusText({{js:log_cleared}})
+ } catch {statusText({{js:log_clear_error}},true)}
 }
 async function request(save){
  el('save').disabled=el('reload').disabled=true

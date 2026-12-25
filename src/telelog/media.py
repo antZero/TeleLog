@@ -9,6 +9,7 @@ from telethon.errors import RPCError
 from textual.screen import ModalScreen
 from textual.widgets import Static
 
+from .diagnostics import failure, record
 from .model import Attachment
 
 FORMATS = {
@@ -54,13 +55,16 @@ def pixels(path, width, height):
 
 async def open_file(path):
     opener = "open" if sys.platform == "darwin" else "xdg-open"
+    record("viewer.launch", program=opener)
     proc = await asyncio.create_subprocess_exec(
         opener,
         str(path),
         stdout=asyncio.subprocess.DEVNULL,
         stderr=asyncio.subprocess.DEVNULL,
     )
-    if await proc.wait():
+    code = await proc.wait()
+    record("viewer.exit", code=code)
+    if code:
         raise OSError("viewer failed")
 
 
@@ -129,7 +133,8 @@ class Gallery(ModalScreen):
             try:
                 path = await self.download(self.items[self.index], False)
                 result = await photo_window(path, f"{self.index + 1}/{len(self.items)}")
-            except (OSError, ValueError, RuntimeError, RPCError):
+            except (OSError, ValueError, RuntimeError, RPCError) as exc:
+                failure("viewer.failed", exc)
                 result = 1
             if result not in (10, 11):
                 if result:
@@ -166,7 +171,8 @@ class Gallery(ModalScreen):
                 RuntimeError,
                 RPCError,
                 Image.DecompressionBombError,
-            ):
+            ) as exc:
+                failure("attachment.preview_failed", exc)
                 panel.update(self.app.tr("image_error"))
 
         self.run_worker(load(), exclusive=True, group="photo")
