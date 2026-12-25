@@ -24,7 +24,7 @@ from .shortcuts import ACTIONS, bindings, key_label
 from .startup import Start, load_start, save_start
 from .telegram import Telegram, client_for_user
 
-HELP = ":download  :preview  :open  :keys  :bind ACTION KEY  :unbind ACTION  :resetkeys  :set brand|hints|prompt|remember on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :folder N  :ls  :use <номер или имя>  :more  :mode docker|minimal|spring|json  :q  •  :: для текста с двоеточием"
+HELP = ":download  :preview  :open  :keys  :bind ACTION KEY  :unbind ACTION  :resetkeys  :set brand|hints|prompt|remember|unread_first on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :folder N  :ls  :use <номер или имя>  :more  :mode docker|minimal|spring|json  :q  •  :: для текста с двоеточием"
 
 
 class CommandInput(Input):
@@ -242,7 +242,7 @@ class TeleLog(App):
         self.remote.read_max[name] = max_id
         self.remote.unread[name] = count
         if self.listing == "chats" and name in self.folders[self.folder][1]:
-            self.show_list(reset=False)
+            self.refresh_chats()
 
     def acknowledge(self):
         name = self.current
@@ -309,7 +309,7 @@ class TeleLog(App):
         ):
             self.remote.unread[name] += 1
         if self.listing == "chats" and name in self.folders[self.folder][1]:
-            self.show_list(reset=False)
+            self.refresh_chats()
         elif not self.listing and name == self.current:
             if self.reading is not None or isinstance(self.screen, Gallery):
                 return
@@ -644,7 +644,12 @@ class TeleLog(App):
         value = self.query_one(Input).value.strip()
         return "" if value.startswith(":") else value.casefold()
 
-    def show_list(self, reset=True, overview=False):
+    def refresh_chats(self):
+        active = self.matches[self.selection] if self.matches else None
+        self.show_list(reset=False, active=active)
+        self.call_after_refresh(self.follow_selection)
+
+    def show_list(self, reset=True, overview=False, active=None):
         self.reading = None
         self.query_one(Input).focus()
         field = self.query_one(Input)
@@ -673,10 +678,13 @@ class TeleLog(App):
                     else name
                 )
                 rows.append((name, label, unread.get(name) or ""))
+            if self.prefs.unread_first:
+                rows.sort(key=lambda row: not row[2])
         rows = [row for row in rows if self.last_query in row[1].casefold()]
         self.matches = [row[0] for row in rows]
         if reset:
             active = self.folder if overview else self.current
+        if reset or active is not None:
             self.selection = self.matches.index(active) if active in self.matches else 0
         lines = Text(
             "    №    Чатов   Папка\n" if overview else "    №    Новые   Чат\n",
@@ -949,13 +957,17 @@ class TeleLog(App):
                 "prompt",
                 "hints",
                 "remember",
+                "unread_first",
             ) and state in ("on", "off"):
                 setattr(self.prefs, key, state == "on")
                 if key == "remember" and self.prefs.remember:
                     self.prefs.mode = self.style_mode
                     self.prefs.compact = self.compact
                 self.persist()
-                self.refresh_view()
+                if key == "unread_first" and self.listing == "chats":
+                    self.refresh_chats()
+                else:
+                    self.refresh_view()
             case [":alias", first, *rest] if not self.listing:
                 self.prefs.aliases[self.chat_key(self.current)] = " ".join(
                     [first, *rest]

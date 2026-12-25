@@ -249,3 +249,35 @@ def test_no_duplicate_requests_after_history_end():
             remote.history.assert_awaited_with("saved", 1)
 
     asyncio.run(session())
+
+
+def test_unread_first():
+    from telelog.preferences import Preferences
+    from telelog.startup import Start
+
+    async def session():
+        remote = Telegram(Mock())
+        a, b, c = "1 · Alpha", "2 · Beta", "3 · Gamma"
+        remote.names = {1: a, 2: b, 3: c}
+        remote.peers.update(dict.fromkeys(remote.names.values()))
+        remote.unread.update({a: 0, b: 1, c: 5})
+        remote.folders = [("Все", list(remote.peers))]
+        app = TeleLog(remote=remote, start=Start.chats)
+        async with app.run_test() as pilot:
+            assert app.matches == ["saved", a, b, c]
+            await pilot.press("down", "down")
+            field = app.query_one(Input)
+            field.value = ":set unread_first on"
+            await pilot.press("enter")
+            assert Preferences.load().unread_first
+            assert app.matches == [b, c, "saved", a]
+            assert app.matches[app.selection] == b
+            app.read_update(b, 10, 0)
+            assert app.matches == [c, "saved", a, b]
+            assert app.matches[app.selection] == b
+            field.value = ":set unread_first off"
+            await pilot.press("enter")
+            assert app.matches == ["saved", a, b, c]
+            assert app.matches[app.selection] == b
+
+    asyncio.run(session())

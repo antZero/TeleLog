@@ -94,6 +94,7 @@ Use these commands in TeleLog. Replace `on` with `off` or vice versa to reverse 
 | `:set brand on` | Restore the TeleLog and LIVE labels in the header |
 | `:set hints off` | Hide the keyboard shortcut row. Use `:help` to see commands |
 | `:set prompt off` | Replace the default ❯ with a descriptive placeholder |
+| `:set unread_first on` | Show unread chats first in every folder. Order within each group and chat numbers stay unchanged. Use `:set unread_first off` to restore the default order. F4 still follows the original folder order. |
 | `:set remember off` | Start with the default format and full posts instead of restoring your last view |
 | `:alias backend` | Give the open chat a local display name. Search for the alias in the chat list |
 | `:unalias` | Restore the original name of the open chat |

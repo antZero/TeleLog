@@ -14,6 +14,7 @@ class Preferences:
     prompt: bool = True
     remember: bool = True
     mode: Mode = Mode.docker
+    unread_first: bool = False
     compact: bool = False
     aliases: dict[str, str] = field(default_factory=dict)
     shortcuts: dict[str, str] = field(default_factory=dict)
@@ -41,6 +42,7 @@ class Preferences:
                 prefs.prompt,
                 prefs.remember,
                 prefs.compact,
+                prefs.unread_first,
             )
         ):
             raise ValueError
