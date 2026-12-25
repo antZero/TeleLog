@@ -5,6 +5,7 @@ from tempfile import NamedTemporaryFile
 
 from .colors import Scheme, legacy_scheme, validate_colors
 from .feeds import validate_feeds, validate_receipts
+from .i18n import LANGUAGES, translate
 from .modes import Mode
 from .shortcuts import bindings
 from .startup import Start, legacy_start
@@ -12,6 +13,7 @@ from .startup import Start, legacy_start
 
 @dataclass
 class Preferences:
+    language: str = "ru"
     theme: Scheme = Scheme.terminal
     start: Start = Start.folders
     brand: bool = False
@@ -26,6 +28,9 @@ class Preferences:
     feeds: dict[str, dict[str, list[str]]] = field(default_factory=dict)
     aliases: dict[str, str] = field(default_factory=dict)
     shortcuts: dict[str, str] = field(default_factory=dict)
+
+    def tr(self, key, *args):
+        return translate(self.language, key, *args)
 
     @staticmethod
     def path():
@@ -53,6 +58,8 @@ class Preferences:
     @classmethod
     def from_dict(cls, data):
         prefs = cls(**data)
+        if prefs.language not in LANGUAGES:
+            raise ValueError("Unsupported language")
         prefs.theme = Scheme(prefs.theme)
         prefs.start = Start(prefs.start)
         validate_feeds(prefs.feeds)

@@ -1,5 +1,6 @@
 from dataclasses import dataclass, replace
 
+from .i18n import Label
 from .model import group_posts
 
 
@@ -14,10 +15,10 @@ class Feed:
 
 def validate_feeds(folders):
     if not isinstance(folders, dict):
-        raise TypeError("Неверный список папок")
+        raise TypeError(Label("bad_folders"))
     for feeds in folders.values():
         if not isinstance(feeds, dict):
-            raise TypeError("Неверный список лент")
+            raise TypeError(Label("bad_feeds"))
         for title, members in feeds.items():
             if not (
                 title
@@ -25,24 +26,24 @@ def validate_feeds(folders):
                 and title.isprintable()
                 and len(title) <= 80
             ):
-                raise ValueError("Название ленты должно содержать от 1 до 80 символов")
+                raise ValueError(Label("bad_title"))
             if (
                 not isinstance(members, list)
                 or not all(isinstance(key, str) and key for key in members)
                 or len(set(members)) != len(members)
             ):
-                raise ValueError("Неверный список источников")
+                raise ValueError(Label("bad_sources"))
 
 
 def validate_receipts(feeds, receipts):
     if not isinstance(receipts, dict):
-        raise TypeError("Неверные настройки прочтения")
+        raise TypeError(Label("bad_receipts"))
     for folder, titles in receipts.items():
         if not isinstance(titles, list) or any(
             not isinstance(title, str) or title not in feeds.get(folder, {})
             for title in titles
         ):
-            raise ValueError("Неизвестная лента в настройках прочтения")
+            raise ValueError(Label("unknown_feed"))
 
 
 def timeline(chats, sources):

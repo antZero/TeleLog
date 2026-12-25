@@ -6,6 +6,7 @@ from pathlib import Path
 from telethon import TelegramClient, events, functions, utils
 
 from .folders import build_folders
+from .i18n import startup_text
 from .media import attachment
 from .model import Message
 from .streaming import VideoStream, play
@@ -21,7 +22,7 @@ class SessionClient(TelegramClient):
             self.on_reconnected()
 
 
-def client_for_user():
+def client_for_user(translate=startup_text):
     folder = Path.home() / ".local/share/telelog"
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     folder.chmod(0o700)
@@ -32,7 +33,7 @@ def client_for_user():
         if keys.exists():
             api_id, secret = keys.read_text().split()
         else:
-            print("Получите API ID и API hash на https://my.telegram.org/apps")
+            print(translate("credentials"))
             api_id = input("API ID: ").strip()
             secret = getpass("API hash: ").strip()
     if not api_id or not secret:
@@ -50,7 +51,7 @@ def client_for_user():
     return client, remember
 
 
-def convert(raw):
+def convert(raw, translate=startup_text):
     sender = (
         "me"
         if raw.out
@@ -60,7 +61,14 @@ def convert(raw):
     return Message(
         raw.date.astimezone(),
         sender,
-        raw.raw_text or ("" if items else "[вложение]" if raw.media else "[событие]"),
+        raw.raw_text
+        or (
+            ""
+            if items
+            else translate("attachment")
+            if raw.media
+            else translate("event")
+        ),
         raw.id,
         getattr(raw, "sender_id", None),
         getattr(raw, "grouped_id", None),
@@ -69,7 +77,8 @@ def convert(raw):
 
 
 class Telegram:
-    def __init__(self, client):
+    def __init__(self, client, translate=startup_text):
+        self.translate = translate
         self.client = client
         self.peers = {"saved": "me"}
         self.names = {}
@@ -97,7 +106,7 @@ class Telegram:
 
     async def history(self, name, offset=0):
         return [
-            convert(m)
+            convert(m, self.translate)
             async for m in self.client.iter_messages(
                 self.peers[name], limit=50, offset_id=offset
             )
@@ -156,7 +165,7 @@ class Telegram:
         raw = await self.client.send_message(
             self.peers[name], body, parse_mode=None, link_preview=False
         )
-        return convert(raw)
+        return convert(raw, self.translate)
 
     async def acknowledge(self, name, max_id):
         await self.client.send_read_acknowledge(self.peers[name], max_id=max_id)
@@ -180,7 +189,7 @@ class Telegram:
         async def handle(event):
             name = self.names.get(event.chat_id)
             if name:
-                receive(name, convert(event.message))
+                receive(name, convert(event.message, self.translate))
 
         self.client.add_event_handler(handle, events.NewMessage())
         return handle, read

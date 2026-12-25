@@ -1,5 +1,7 @@
 import re
 
+from .i18n import Label
+
 # Only these actions can be invoked from a user-supplied binding.
 ACTIONS = {
     "browse": ("browse", "f1,left"),
@@ -25,12 +27,12 @@ ACTIONS = {
 
 def bindings(overrides):
     if not isinstance(overrides, dict) or overrides.keys() - ACTIONS.keys():
-        raise ValueError("Неизвестное действие. См. :keys")
+        raise ValueError(Label("unknown_action"))
     result = {}
     for name, (_, default) in ACTIONS.items():
         value = overrides.get(name, default)
         if not isinstance(value, str):
-            raise TypeError("Ожидается строка клавиш")
+            raise TypeError(Label("keys_type"))
         if not value:
             continue
         for key in value.lower().split(","):
@@ -43,12 +45,12 @@ def bindings(overrides):
                 or len(key) == 1
                 or key in {"ctrl+c", "ctrl+q", "ctrl+p", "ctrl+i", "ctrl+m", "ctrl+j"}
             ):
-                raise ValueError(f"Недоступная клавиша {key}. См. README")
+                raise ValueError(Label("bad_key", key))
             parts = key.split("+")
             if len(set(parts)) != len(parts) or (
                 len(parts[-1]) == 1 and parts[:-1] == ["shift"]
             ):
-                raise ValueError(f"Недоступное сочетание {key}")
+                raise ValueError(Label("bad_combo", key))
             key = "+".join([*sorted(parts[:-1]), parts[-1]])
             if (
                 name in {"preview", "open", "settings"}
@@ -57,9 +59,7 @@ def bindings(overrides):
             ):
                 continue  # Honor shortcuts configured before new actions existed.
             if key in result:
-                raise ValueError(
-                    f"{key} уже назначено. Конфликт {result[key]} и {name}"
-                )
+                raise ValueError(Label("conflict", key, result[key], name))
             result[key] = name
     return result
 

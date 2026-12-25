@@ -1,6 +1,9 @@
 """Loopback settings UI. Only the browser fragment carries the session token."""
 
 import asyncio
+import html
+import json
+import re
 import secrets
 import webbrowser
 from dataclasses import asdict
@@ -9,6 +12,7 @@ from importlib.resources import files
 from aiohttp import web
 
 from .colors import PALETTES
+from .i18n import LANGUAGES, error_text
 from .media import Gallery
 from .preferences import Preferences
 from .shortcuts import ACTIONS, bindings
@@ -69,11 +73,29 @@ class SettingsServer:
                 return
         except (webbrowser.Error, OSError):
             pass
-        self.app.notify(f"Откройте в браузере: {url}", timeout=30)
+        self.app.notify(self.app.tr("browser", url), timeout=30)
 
     async def page(self, request):
+        template = (
+            files("telelog").joinpath("settings.html").read_text(encoding="utf-8")
+        )
+        options = "".join(
+            f'<option value="{code}">{html.escape(name)}</option>'
+            for code, name in LANGUAGES.items()
+        )
+        template = template.replace("{{language}}", self.app.prefs.language).replace(
+            "{{options}}", options
+        )
+
+        def localize(match):
+            kind, key = match.groups()
+            value = self.app.tr(key)
+            if kind == "html":
+                return html.escape(value)
+            return json.dumps(value).replace("<", r"\u003c")
+
         return web.Response(
-            text=files("telelog").joinpath("settings.html").read_text(encoding="utf-8"),
+            text=re.sub(r"{{(html|js):(web_\w+)}}", localize, template),
             content_type="text/html",
             headers={
                 "Cache-Control": "no-store",
@@ -96,7 +118,7 @@ class SettingsServer:
     def feed_data(self):
         app = self.app
         index = app.selected_folder
-        title, names = app.folders[index]
+        _, names = app.folders[index]
         folder = app.folder_id(index)
         feeds = app.prefs.feeds.get(folder, {})
         chats = {app.chat_key(name): app.label(name) for name in names}
@@ -104,11 +126,11 @@ class SettingsServer:
             for key in members:
                 if key not in chats:
                     name = app.chat_by_key.get(key)
-                    chats[key] = app.label(name) if name else "Недоступный чат"
+                    chats[key] = app.label(name) if name else self.app.tr("unavailable")
         return {
             "folder": folder,
             "index": index,
-            "title": title,
+            "title": app.folder_title(index),
             "chats": chats,
             "feeds": feeds,
             "receipts": app.prefs.feed_receipts.get(folder, []),
@@ -120,20 +142,18 @@ class SettingsServer:
                 data = await request.json()
                 current = self.feed_data()
                 if data["base"] != current or isinstance(self.app.screen, Gallery):
-                    raise web.HTTPConflict(
-                        text="Папка изменилась или открыта галерея. Проверьте TeleLog и загрузите ленты заново."
-                    )
+                    raise web.HTTPConflict(text=self.app.tr("folder_changed"))
                 feeds = data["feeds"]
                 if not isinstance(feeds, dict) or any(
                     key not in current["chats"] for ids in feeds.values() for key in ids
                 ):
-                    raise ValueError("Неизвестный источник")
+                    raise ValueError(self.app.tr("unknown_source"))
                 self.app.save_feeds(current["folder"], feeds, data.get("receipts"))
             except (TypeError, ValueError, KeyError) as exc:
-                raise web.HTTPBadRequest(text=str(exc)) from exc
+                raise web.HTTPBadRequest(text=error_text(exc, self.app.tr)) from exc
             except OSError as exc:
                 raise web.HTTPInternalServerError(
-                    text="Не удалось записать ленты"
+                    text=self.app.tr("feeds_error")
                 ) from exc
         return web.json_response(
             self.feed_data(), headers={"Cache-Control": "no-store"}
@@ -156,19 +176,15 @@ class SettingsServer:
                 payload = await request.json()
                 current = self.snapshot()
                 if payload["base"] != current:
-                    raise web.HTTPConflict(
-                        text="Настройки изменились. Загрузите их заново."
-                    )
+                    raise web.HTTPConflict(text=self.app.tr("changed"))
                 if isinstance(self.app.screen, Gallery):
-                    raise web.HTTPConflict(
-                        text="Закройте галерею и повторите сохранение."
-                    )
+                    raise web.HTTPConflict(text=self.app.tr("close_gallery"))
                 data = payload["values"]
                 if (
                     data.keys() != current.keys()
                     or data["shortcuts"].keys() != ACTIONS.keys()
                 ):
-                    raise ValueError("Неполные настройки")
+                    raise ValueError(self.app.tr("incomplete"))
                 prefs = Preferences.from_dict(data)
                 prefs.feeds = self.app.prefs.feeds
                 prefs.feed_receipts = self.app.prefs.feed_receipts
@@ -188,10 +204,10 @@ class SettingsServer:
                     prefs.shortcuts = {}
                 prefs.save()
             except (KeyError, AttributeError, TypeError, ValueError) as exc:
-                raise web.HTTPBadRequest(text=str(exc)) from exc
+                raise web.HTTPBadRequest(text=error_text(exc, self.app.tr)) from exc
             except OSError as exc:
                 raise web.HTTPInternalServerError(
-                    text="Не удалось записать настройки"
+                    text=self.app.tr("settings_error")
                 ) from exc
             self.app.apply_settings(prefs, scheme, mode, compact)
         return web.json_response(

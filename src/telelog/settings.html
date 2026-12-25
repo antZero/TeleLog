@@ -1,8 +1,8 @@
 <!doctype html>
-<html lang="ru">
+<html lang="{{language}}">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TeleLog · Настройки</title>
+<title>{{html:web_title}}</title>
 <style>
 *{box-sizing:border-box}
 :root{color-scheme:dark;--edge:#303740;--dim:#a2adba;--green:#68dbac}
@@ -52,61 +52,62 @@ nav{flex-wrap:wrap}
 </style>
 <main>
 <header><b>&gt;_</b> TeleLog <span>Configure your logging infrastructure.</span></header>
-<h1>Настройки</h1>
-<nav aria-label="Разделы"><button aria-pressed="true">Основные</button><button>Оформление</button><button>Управление</button><button>Ленты</button></nav>
+<h1>{{html:web_settings}}</h1>
+<nav aria-label="{{html:web_sections}}"><button aria-pressed="true">{{html:web_general}}</button><button>{{html:web_appearance}}</button><button>{{html:web_controls}}</button><button>{{html:web_feeds}}</button></nav>
 <div>
 <section>
-<label><span>Стартовый экран<small>При следующем запуске с --live</small></span>
-<select id="start"><option value="folders">Папки</option><option value="chats">Все чаты</option><option value="saved">Избранное</option></select></label>
-<label>Сначала непрочитанные<input type="checkbox" id="unread_first"></label>
-<label><span>Запоминать вид<small>Сохранять формат и компактный режим между запусками</small></span><input type="checkbox" id="remember"></label>
+<label>{{html:web_language}}<select id="language">{{options}}</select></label>
+<label><span>{{html:web_start}}<small>{{html:web_start_note}}</small></span>
+<select id="start"><option value="folders">{{html:web_folders}}</option><option value="chats">{{html:web_all}}</option><option value="saved">{{html:web_saved}}</option></select></label>
+<label>{{html:web_unread}}<input type="checkbox" id="unread_first"></label>
+<label><span>{{html:web_remember}}<small>{{html:web_remember_note}}</small></span><input type="checkbox" id="remember"></label>
 </section>
 </div>
 <div hidden>
 <section>
-<label>Цветовая схема<select id="theme"><option>terminal</option><option>mono</option><option>classic</option></select></label>
-<label>Формат сообщений<select id="mode"><option>docker</option><option>minimal</option><option>spring</option><option>json</option></select></label>
-<label>Компактный режим<input type="checkbox" id="compact"></label>
-<label>Название TeleLog в заголовке<input type="checkbox" id="brand"></label>
-<label>Подсказки клавиш<input type="checkbox" id="hints"></label>
-<label>Символ ❯ в строке ввода<input type="checkbox" id="prompt"></label>
+<label>{{html:web_theme}}<select id="theme"><option>terminal</option><option>mono</option><option>classic</option></select></label>
+<label>{{html:web_mode}}<select id="mode"><option>docker</option><option>minimal</option><option>spring</option><option>json</option></select></label>
+<label>{{html:web_compact}}<input type="checkbox" id="compact"></label>
+<label>{{html:web_brand}}<input type="checkbox" id="brand"></label>
+<label>{{html:web_hints}}<input type="checkbox" id="hints"></label>
+<label>{{html:web_prompt}}<input type="checkbox" id="prompt"></label>
 </section>
-<p>Палитра выбранной схемы</p>
+<p>{{html:web_palette}}</p>
 <section id="colors"></section>
-<p><button id="resetColors">Сбросить цвета этой схемы</button></p>
-<p>Предпросмотр на тестовых данных</p><pre id="preview"></pre>
+<p><button id="resetColors">{{html:web_reset_colors}}</button></p>
+<p>{{html:web_preview}}</p><pre id="preview"></pre>
 </div>
 <div hidden>
-<p>Пример — ctrl+n,f4. Оставьте поле пустым, чтобы отключить действие.</p>
+<p>{{html:web_example}}</p>
 <section id="keys"></section>
-<p><button id="reset">Вернуть стандартные клавиши</button></p>
+<p><button id="reset">{{html:web_reset_keys}}</button></p>
 </div>
 <div hidden id="feedPanel">
 <p id="folderName"></p>
 <section>
-<label>Лента<select id="feedChoice"></select></label>
-<label>Название<input type="text" id="feedTitle" maxlength="80" placeholder="Главные новости"></label>
-<label><span>Отмечать открытые посты прочитанными<small>При чтении через F9, Enter или раскрытии через F8 Telegram отметит этот пост и все предыдущие в его чате. Прокрутка ленты не меняет счётчики.</small></span><input type="checkbox" id="feedReceipts"></label>
-<label>Поиск источников<input type="search" id="findChat" placeholder="Название чата"></label>
+<label>{{html:web_feed}}<select id="feedChoice"></select></label>
+<label>{{html:web_name}}<input type="text" id="feedTitle" maxlength="80" placeholder="{{html:web_news}}"></label>
+<label><span>{{html:web_read}}<small>{{html:web_read_note}}</small></span><input type="checkbox" id="feedReceipts"></label>
+<label>{{html:web_search}}<input type="search" id="findChat" placeholder="{{html:web_chat}}"></label>
 </section>
 <p id="feedCount"></p>
 <section id="sources"></section>
-<p><button id="deleteFeed">Удалить ленту</button></p>
+<p><button id="deleteFeed">{{html:web_delete}}</button></p>
 </div>
-<footer><output id="status" role="status">Подключение…</output><button id="reload">Загрузить заново</button><button id="save" disabled>Сохранить</button></footer>
+<footer><output id="status" role="status">{{html:web_connecting}}</output><button id="reload">{{html:web_reload}}</button><button id="save" disabled>{{html:web_save}}</button></footer>
 </main>
 <script>
 const el=id=>document.getElementById(id)
 const token=location.hash.slice(1)
 const names={
- browse:'Чаты и папки',back:'Назад',up:'Вверх',down:'Вниз',page_up:'Страница вверх',
- page_down:'Страница вниз',prev_mode:'Предыдущий формат',next_mode:'Следующий формат',
- next_chat:'Следующий чат',prev_chat:'Предыдущий чат',prev_folder:'Предыдущая папка',
- next_folder:'Следующая папка',compact:'Компактный режим',expand:'Раскрыть пост',
- reader:'Читать пост',preview:'Галерея',open:'Открыть вложение',settings:'Настройки'
+ browse:{{js:web_browse}},back:{{js:web_back}},up:{{js:web_up}},down:{{js:web_down}},page_up:{{js:web_page_up}},
+ page_down:{{js:web_page_down}},prev_mode:{{js:web_prev_mode}},next_mode:{{js:web_next_mode}},
+ next_chat:{{js:web_next_chat}},prev_chat:{{js:web_prev_chat}},prev_folder:{{js:web_prev_folder}},
+ next_folder:{{js:web_next_folder}},compact:{{js:web_compact}},expand:{{js:web_expand}},
+ reader:{{js:web_reader}},preview:{{js:web_gallery}},open:{{js:web_open}},settings:{{js:web_settings}}
 }
 let base, defaults, palettes, colors
-const colorLabels={post:'Выбранный пост',selection:'Строка списка',accent:'Акценты',sender:'Отправитель',info:'Уровень INFO',muted:'Время'}
+const colorLabels={post:{{js:web_post}},selection:{{js:web_selection}},accent:{{js:web_accent}},sender:{{js:web_sender}},info:{{js:web_info}},muted:{{js:web_time}}}
 function palette(){
  const theme=el('theme').value
  return {...palettes[theme],...colors[theme]}
@@ -138,7 +139,7 @@ let feedBase,editingFeeds=false
 tabs.forEach((tab,index)=>tab.onclick=()=>{
  editingFeeds=index===3
  if(editingFeeds) loadFeeds()
- else {el('save').textContent='Сохранить';statusText('')}
+ else {el('save').textContent={{js:web_save}};statusText('')}
  tabs.forEach(b=>b.setAttribute('aria-pressed',b===tab))
  document.querySelectorAll('main>div').forEach((panel,i)=>panel.hidden=i!==index)
 })
@@ -184,12 +185,12 @@ function preview(){
   if(v.mode==='spring') add('1724 --- [main] app.backend.',muted,bg)
   add('alex',sender,bg); add(': '+message,null,bg)
  }
- row('2026-12-25T12:03:21','Началась сборка.')
+ row('2026-12-25T12:03:21',{{js:web_build}})
  add('\n\n')
- row('2026-12-25T12:04:18','Все проверки пройдены.'+(v.compact&&v.mode!=='json'?' …':' Можно запускать обновление.'),post)
+ row('2026-12-25T12:04:18',{{js:web_passed}}+(v.compact&&v.mode!=='json'?' …':{{js:web_ready}}),post)
  add('\n\n'); add('›   1     3   backend',accent,selection)
- if(v.hints) add('\n\n'+v.shortcuts.browse.toUpperCase()+' чаты   '+v.shortcuts.compact.toUpperCase()+' компактно','#929292')
- add('\n'+(v.prompt?'❯':'Сообщение или :команда'),'#929292')
+ if(v.hints) add('\n\n'+v.shortcuts.browse.toUpperCase()+{{js:web_chats_hint}}+v.shortcuts.compact.toUpperCase()+{{js:web_compact_hint}},'#929292')
+ add('\n'+(v.prompt?'❯':{{js:web_message}}),'#929292')
 }
 function statusText(text,error=false){
  el('status').textContent=text; el('status').classList.toggle('error',error)
@@ -203,10 +204,11 @@ async function request(save){
    body:save?JSON.stringify({base,values:read()}):undefined
   })
   if(!response.ok){
-   statusText(response.status===403?'Откройте настройки заново через :settings':await response.text(),true)
+   statusText(response.status===403?{{js:web_reopen}}:await response.text(),true)
    return
   }
   const data=await response.json()
+  if(data.values.language!==document.documentElement.lang){location.reload();return}
   base=data.values; defaults=data.defaults; palettes=data.palettes
   colors=structuredClone(base.colors)
   for(const [key,value] of Object.entries(base)){
@@ -216,17 +218,17 @@ async function request(save){
    else el(key).value=value
   }
   showColors(); preview()
-  statusText(save?'Настройки сохранены':'Подключено к TeleLog')
+  statusText(save?{{js:web_applied}}:{{js:web_connected}})
  }catch{
-  statusText('Нет связи с TeleLog. Откройте :settings заново.',true)
+  statusText({{js:web_offline}},true)
  }finally{
   el('save').disabled=!base; el('reload').disabled=false
   document.querySelectorAll('main>div').forEach(panel=>panel.inert=!base)
  }
 }
-function changed(){preview();statusText('Есть несохранённые изменения')}
+function changed(){preview();statusText({{js:web_dirty}})}
 function feedCount(){
- el('feedCount').textContent='Выбрано чатов · '+el('sources').querySelectorAll(':checked').length
+ el('feedCount').textContent={{js:web_selected}}+el('sources').querySelectorAll(':checked').length
 }
 function selectFeed(){
  const title=el('feedChoice').value
@@ -254,34 +256,34 @@ async function loadFeeds(save=false,remove=false){
   const receipts=new Set(feedBase.receipts)
   receipts.delete(old)
   if(!remove){
-   if(!title||feeds.has(title)) return statusText('Укажите уникальное название ленты',true)
+   if(!title||feeds.has(title)) return statusText({{js:web_unique}},true)
    if(el("feedReceipts").checked) receipts.add(title)
    feeds.set(title,Array.from(el('sources').querySelectorAll(':checked'),i=>i.value))
   }
   opts.method='PUT'
   opts.body=JSON.stringify({base:feedBase,feeds:Object.fromEntries(feeds),receipts:[...receipts]})
  }
- el('save').textContent='Сохранить ленту'
+ el('save').textContent={{js:web_save_feed}}
  el('save').disabled=el('reload').disabled=el('feedPanel').inert=true
  try{
   const response=await fetch('/feeds',opts)
   if(!response.ok) return statusText(await response.text(),true)
   feedBase=await response.json()
-  el('folderName').textContent='Папка в TeleLog · '+feedBase.title+' · :folder '+feedBase.index+' · Только чтение'
+  el('folderName').textContent={{js:web_folder}}+feedBase.title+' · :folder '+feedBase.index+{{js:web_readonly}}
   const select=el('feedChoice')
-  select.replaceChildren(new Option('＋ Новая лента',''))
+  select.replaceChildren(new Option({{js:web_new}},''))
   for(const name of Object.keys(feedBase.feeds)) select.add(new Option(name,name))
   if(save&&!remove) select.value=title
   selectFeed()
-  statusText(save?'Ленты обновлены · '+feedBase.title+' · :folder '+feedBase.index:'Выберите ленту или создайте новую')
- }catch{statusText('Откройте :settings заново',true)}
+  statusText(save?{{js:web_updated}}+feedBase.title+' · :folder '+feedBase.index:{{js:web_choose}})
+ }catch{statusText({{js:web_retry}},true)}
  finally{
   el('reload').disabled=false
   el('save').disabled=el('feedPanel').inert=!feedBase
  }
 }
 el('feedChoice').onchange=selectFeed
-el('deleteFeed').onclick=()=>{if(confirm('Удалить ленту из папки?')) loadFeeds(true,true)}
+el('deleteFeed').onclick=()=>{if(confirm({{js:web_confirm}})) loadFeeds(true,true)}
 el('findChat').oninput=()=>{
  const term=el('findChat').value.toLowerCase()
  for(const row of el('sources').children) row.hidden=!row.textContent.toLowerCase().includes(term)

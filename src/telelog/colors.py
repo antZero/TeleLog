@@ -3,6 +3,8 @@ from enum import StrEnum
 from pathlib import Path
 from typing import NamedTuple
 
+from .i18n import Label
+
 
 class Scheme(StrEnum):
     terminal = "terminal"
@@ -41,12 +43,12 @@ def legacy_scheme():
 
 def validate_colors(colors):
     if not isinstance(colors, dict) or colors.keys() - PALETTES.keys():
-        raise ValueError("Неизвестная цветовая схема")
+        raise ValueError(Label("unknown_theme"))
     for values in colors.values():
         if not isinstance(values, dict) or values.keys() - set(Palette._fields):
-            raise ValueError("Неизвестный элемент палитры")
+            raise ValueError(Label("unknown_color"))
         if any(
             not isinstance(v, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", v)
             for v in values.values()
         ):
-            raise ValueError("Укажите цвет в формате #RRGGBB")
+            raise ValueError(Label("bad_color"))

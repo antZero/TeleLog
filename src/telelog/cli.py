@@ -17,6 +17,7 @@ from textual.widgets import Input, Static
 
 from .colors import PALETTES, Scheme, validate_colors
 from .feeds import Feed, timeline, validate_feeds, validate_receipts
+from .i18n import LANGUAGES, error_text, startup_text
 from .media import Gallery, demo_photo, open_file
 from .model import Message, demo_chats, group_posts
 from .modes import Mode, preview, render
@@ -25,8 +26,6 @@ from .settings import SettingsServer
 from .shortcuts import ACTIONS, bindings, key_label
 from .startup import Start
 from .telegram import Telegram, client_for_user
-
-HELP = ":feed read on|off  :source  :feed list  :feed new|add|remove|open|delete NAME  :settings  :color post #RRGGBB  :color reset  :download  :preview  :open  :keys  :bind ACTION KEY  :unbind ACTION  :resetkeys  :set brand|hints|prompt|remember|unread_first on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :folder N  :ls  :use <номер или имя>  :more  :mode docker|minimal|spring|json  :q  •  :: для текста с двоеточием"
 
 
 class CommandInput(Input):
@@ -92,6 +91,8 @@ class TeleLog(App):
         self.transfer = ""
         self.opening = None
         self.remote = remote
+        if remote:
+            remote.translate = self.tr
         self.chats = {name: [] for name in remote.peers} if remote else demo_chats()
         self.folders = (
             remote.folders
@@ -128,9 +129,19 @@ class TeleLog(App):
         self.post = None
         self.expanded = False
 
+    def tr(self, key, *args):
+        return self.prefs.tr(key, *args)
+
+    def folder_title(self, index):
+        if index == 0:
+            return self.tr("all")
+        if not self.remote and index in (1, 2):
+            return self.tr("work" if index == 1 else "personal")
+        return self.folders[index][0]
+
     @property
     def placeholder(self):
-        return "" if self.prefs.prompt else "Сообщение или :команда"
+        return "" if self.prefs.prompt else self.tr("prompt")
 
     def chat_key(self, name):
         if self.remote and name == "saved":
@@ -222,7 +233,7 @@ class TeleLog(App):
     def feed_command(self, args):
         if args in (["read", "on"], ["read", "off"]):
             if self.listing or not isinstance(self.current, Feed):
-                self.notify("Сначала откройте ленту")
+                self.notify(self.tr("open_feed"))
                 return
             folder, title = self.current.folder, self.current.title
             enabled = set(self.prefs.feed_receipts.get(folder, []))
@@ -233,12 +244,10 @@ class TeleLog(App):
             try:
                 self.save_feeds(folder, self.prefs.feeds[folder], sorted(enabled))
             except OSError:
-                self.notify("Не удалось сохранить настройку", severity="error")
+                self.notify(self.tr("save_error"), severity="error")
                 return
             self.notify(
-                "При открытии поста Telegram отметит его и более ранние сообщения этого чата"
-                if args[1] == "on"
-                else "Отметки о прочтении выключены"
+                self.tr("receipts_on") if args[1] == "on" else self.tr("receipts_off")
             )
             return
         folder = self.selected_folder
@@ -251,13 +260,13 @@ class TeleLog(App):
             )
             return
         if len(args) < 2:
-            self.notify(":feed new|add|remove|open|delete НАЗВАНИЕ")
+            self.notify(self.tr("feed_usage"))
             return
         action, title = args[0], " ".join(args[1:])
         if action == "new" and title not in feeds:
             feeds[title] = []
         elif title not in feeds:
-            self.notify("Лента не найдена в этой папке")
+            self.notify(self.tr("missing_feed"))
             return
         elif action == "open":
             self.folder = folder
@@ -267,20 +276,20 @@ class TeleLog(App):
             del feeds[title]
         elif action in ("add", "remove"):
             if self.listing or self.current not in self.folders[self.folder][1]:
-                self.notify("Откройте исходный чат в этой папке")
+                self.notify(self.tr("open_source"))
                 return
             key = self.chat_key(self.current)
             ids = [item for item in feeds[title] if item != key]
             feeds[title] = ids + [key] if action == "add" else ids
         else:
-            self.notify("Проверьте команду и название ленты")
+            self.notify(self.tr("invalid_feed"))
             return
         try:
             self.save_feeds(key_folder, feeds)
         except (ValueError, OSError) as exc:
-            self.notify(str(exc), severity="error")
+            self.notify(error_text(exc, self.tr), severity="error")
             return
-        self.notify(f"Ленты обновлены · {title}")
+        self.notify(self.tr("feeds_updated", title))
 
     def alias(self, name):
         if isinstance(name, Feed):
@@ -291,7 +300,7 @@ class TeleLog(App):
         try:
             self.prefs.save()
         except OSError:
-            self.notify("Не удалось сохранить настройки", severity="error")
+            self.notify(self.tr("settings_error"), severity="error")
 
     def refresh_view(self):
         self.query_one("#prompt").display = self.prefs.prompt
@@ -305,7 +314,7 @@ class TeleLog(App):
         try:
             url = await self.settings_server.start()
         except OSError:
-            self.notify("Не удалось запустить страницу настроек", severity="error")
+            self.notify(self.tr("server_error"), severity="error")
             return
         self.run_worker(self.settings_server.open_browser(url))
 
@@ -321,7 +330,7 @@ class TeleLog(App):
         self.query_one("#hint").display = prefs.hints
         field = self.query_one(Input)
         if self.listing:
-            field.placeholder = "" if prefs.prompt else "Поиск по названию или :команда"
+            field.placeholder = "" if prefs.prompt else self.tr("search")
             if self.listing == "chats":
                 self.refresh_chats()
             else:
@@ -344,16 +353,14 @@ class TeleLog(App):
         try:
             self.shortcuts = bindings(overrides)
         except ValueError as exc:
-            self.query_one("#hint", Static).update(str(exc))
+            self.query_one("#hint", Static).update(error_text(exc, self.tr))
             return
         self.prefs.shortcuts = overrides
         self.persist()
         self.refresh_view()
 
     def chat_hint(self):
-        return self.hint(
-            "{up}{down} пост  Enter читать  {browse} чаты  {prev_mode}/{next_mode} режим  {next_chat} следующий чат  {prev_folder}/{next_folder} папки  {compact} компактно  :keys  :q"
-        )
+        return self.hint(self.tr("chat_hint"))
 
     def compose(self) -> ComposeResult:
         yield Static(id="bar", markup=False)
@@ -423,7 +430,7 @@ class TeleLog(App):
                 if not self.listing and self.at_end():
                     self.load_history()
             except (OSError, ValueError, RuntimeError, RPCError):
-                self.notify("Не удалось обновить счётчики", severity="warning")
+                self.notify(self.tr("counts_error"), severity="warning")
 
         self.run_worker(sync(), group="reconnect", exclusive=True)
 
@@ -480,7 +487,7 @@ class TeleLog(App):
                         )
                         self.read_update(name, target, remaining)
             except (OSError, ValueError, RuntimeError, RPCError):
-                self.notify("Не удалось подтвердить прочтение", severity="warning")
+                self.notify(self.tr("read_error"), severity="warning")
                 return
             finally:
                 self.acknowledging.pop(name, None)
@@ -540,7 +547,7 @@ class TeleLog(App):
             if older:
                 pending = [n for n in sources if n not in self.exhausted]
                 if not pending:
-                    self.notify("Больше сообщений нет")
+                    self.notify(self.tr("no_more"))
                     return
                 if all(self.chats[n] for n in pending):
                     latest = max(self.chats[n][0].time for n in pending)
@@ -578,7 +585,7 @@ class TeleLog(App):
                     rows = await self.remote.history(name, offset)
             except (OSError, ValueError, RuntimeError, RPCError) as exc:
                 self.notify(
-                    f"История: {type(exc).__name__}. Повторите :more",
+                    self.tr("history_error", type(exc).__name__),
                     severity="warning",
                 )
                 return
@@ -589,7 +596,7 @@ class TeleLog(App):
             if offset and not any(m.id < offset for m in rows):
                 self.exhausted.add(name)
                 if name == self.current and not self.listing:
-                    self.notify("Больше сообщений нет")
+                    self.notify(self.tr("no_more"))
                 return
             if (
                 not offset
@@ -618,7 +625,7 @@ class TeleLog(App):
                 self.acknowledge()
 
         if not offset:
-            self.query_one("#hint", Static).update("Загрузка истории…")
+            self.query_one("#hint", Static).update(self.tr("loading_history"))
         self.run_worker(fetch())
 
     def action_folder(self, step):
@@ -648,12 +655,12 @@ class TeleLog(App):
                 widget.display = bool(text)
 
     def download_progress(self, done, total):
-        progress = f"{done / 1e6:.1f} МБ"
+        progress = self.tr("size", done / 1000000.0)
         if total:
-            progress = (
-                f"{done * 100 // total}%   {done / 1e6:.1f} / {total / 1e6:.1f} МБ"
+            progress = self.tr(
+                "progress", done * 100 // total, done / 1000000.0, total / 1000000.0
             )
-        self.update_transfer(f"Загрузка вложения   {progress}")
+        self.update_transfer(self.tr("download", progress))
 
     async def download_item(self, name, item, preview, progress=None):
         if self.media_temp is None:
@@ -674,7 +681,7 @@ class TeleLog(App):
     def action_preview(self):
         items = self.selected_items()
         if not items:
-            self.notify("В этом посте нет доступных вложений")
+            self.notify(self.tr("no_media"))
             return
         name = (self.reading or self.post or self.posts()[-1]).source or self.current
 
@@ -689,7 +696,7 @@ class TeleLog(App):
 
     def open_item(self, item, *, stream=True, source=None):
         if not item.suffix:
-            self.notify("Этот формат не поддерживается", severity="warning")
+            self.notify(self.tr("unsupported"), severity="warning")
             return
         name = source or self.current
         if isinstance(name, Feed):
@@ -697,36 +704,37 @@ class TeleLog(App):
 
         if self.opening is not None:
             self.notify(
-                "Вложение уже загружается"
+                self.tr("downloading")
                 if self.opening == (name, item)
-                else "Дождитесь завершения текущей загрузки"
+                else self.tr("busy")
             )
             return
         self.opening = (name, item)
-        self.update_transfer("Загрузка вложения…")
+        self.update_transfer(self.tr("download_start"))
 
         async def launch():
             try:
                 if stream and item.kind == "VIDEO" and self.remote:
-                    self.update_transfer("Запуск потока…")
+                    self.update_transfer(self.tr("stream_start"))
 
                     def report_error():
                         self.notify(
-                            "Поток прерван. Для полной загрузки используйте :download",
+                            self.tr("stream_error"),
                             severity="warning",
                         )
 
                     if await self.remote.stream_video(name, item, report_error):
                         return
-                    self.notify("Плеер недоступен. Загружаю видео целиком")
+                    self.notify(self.tr("no_player"))
                 path = await self.download_item(
                     name, item, False, self.download_progress
                 )
-                self.update_transfer("Запуск приложения…")
+                self.update_transfer(self.tr("launch"))
                 await open_file(path)
             except (OSError, ValueError, RuntimeError, RPCError) as exc:
                 self.notify(
-                    f"{self.transfer} — ошибка ({type(exc).__name__})", severity="error"
+                    self.tr("transfer_error", self.transfer, type(exc).__name__),
+                    severity="error",
                 )
             finally:
                 self.opening = None
@@ -739,7 +747,7 @@ class TeleLog(App):
         if items:
             self.open_item(items[0], stream=stream)
         else:
-            self.notify("В этом посте нет доступных вложений")
+            self.notify(self.tr("no_media"))
 
     def action_reader(self):
         if self.listing:
@@ -766,14 +774,10 @@ class TeleLog(App):
         )
         index = rows.index(post) + 1
         self.query_one("#bar", Static).update(
-            f"{title}  /  {post.time:%H:%M:%S}  /  {index} из {len(rows)}"
+            self.tr("reader_title", title, post.time, index, len(rows))
         )
         self.query_one("#messages", Static).update(Text(post.display_body()))
-        self.query_one("#hint", Static).update(
-            self.hint(
-                "{preview} вложения   {up}{down} пост   {page_up}/{page_down} прокрутка   {back} назад"
-            )
-        )
+        self.query_one("#hint", Static).update(self.hint(self.tr("reader_hint")))
         self.query_one(History).scroll_home(animate=False)
 
     def close_reader(self):
@@ -806,11 +810,7 @@ class TeleLog(App):
         if self.listing:
             return
         if self.style_mode == Mode.json:
-            self.query_one("#hint", Static).update(
-                self.hint(
-                    "JSON всегда выводится полностью. {prev_mode}/{next_mode} сменить формат"
-                )
-            )
+            self.query_one("#hint", Static).update(self.hint(self.tr("json_full")))
             return
         self.compact = not self.compact
         if self.prefs.remember:
@@ -902,20 +902,18 @@ class TeleLog(App):
             if not self.listing and self.current is not None:
                 self.drafts[self.current] = field.value
             field.value = ""
-            field.placeholder = (
-                "" if self.prefs.prompt else "Поиск по названию или :команда"
-            )
+            field.placeholder = "" if self.prefs.prompt else self.tr("search")
         self.listing = "folders" if overview else "chats"
-        title, names = self.folders[self.folder]
+        _, names = self.folders[self.folder]
         unread = self.remote.unread if self.remote else {}
         self.last_query = self.search_text()
         rows = []
         if overview:
-            header = "Папки"
+            header = self.tr("folders")
             for i, (label, items) in enumerate(self.folders):
-                rows.append((i, label, len(items)))
+                rows.append((i, self.folder_title(i), len(items)))
         else:
-            header = f"{self.folder} · {title}"
+            header = f"{self.folder} · {self.folder_title(self.folder)}"
             for name in names:
                 label = self.label(name)
                 rows.append((name, label, unread.get(name) or ""))
@@ -940,7 +938,7 @@ class TeleLog(App):
         if reset or active is not None:
             self.selection = self.matches.index(active) if active in self.matches else 0
         lines = Text(
-            "    №    Чатов   Папка\n" if overview else "    №    Новые   Чат\n",
+            self.tr("folder_header") if overview else self.tr("chat_header"),
             style="dim",
         )
         lines = Text.assemble(lines)
@@ -965,17 +963,14 @@ class TeleLog(App):
             lines.append("\n")
         if not rows:
             lines.append(
-                "Совпадений нет" if self.last_query else "В папке нет чатов", "dim"
+                self.tr("no_results") if self.last_query else self.tr("empty_folder"),
+                "dim",
             )
         prefix = "TeleLog  /  " if self.prefs.brand else ""
         self.query_one("#bar", Static).update(f"{prefix}{header}   •   {len(rows)}")
         self.query_one("#messages", Static).update(lines)
         self.query_one("#hint", Static).display = self.prefs.hints
-        self.query_one("#hint", Static).update(
-            self.hint(
-                "{up}{down} выбор   Enter открыть   {browse} чаты/папки   {prev_folder}/{next_folder} папки   {back} назад"
-            )
-        )
+        self.query_one("#hint", Static).update(self.hint(self.tr("list_hint")))
         if reset:
             self.query_one(VerticalScroll).scroll_home(animate=False)
             self.call_after_refresh(self.follow_selection)
@@ -1044,25 +1039,22 @@ class TeleLog(App):
                 for i, line in enumerate(lines)
             ]
             hint = (
-                self.hint("{up}{down} пост   Enter/{expand} ")
-                + ("свернуть" if self.expanded else "раскрыть")
-                + self.hint(
-                    "   {reader} читать   {compact} обычный вид   {page_up}/{page_down} прокрутка"
-                )
+                self.hint(self.tr("compact_hint"))
+                + (self.tr("collapse") if self.expanded else self.tr("expand"))
+                + self.hint(self.tr("compact_end"))
             )
         if isinstance(self.current, Feed):
-            hint = ":source исходный чат   " + hint
+            hint = self.tr("source_hint") + hint
             if not rows:
-                hint = "Нет постов · Добавьте источники через :settings или :feed add"
+                hint = self.tr("empty_feed")
         if rows and rows[selected].attachments:
-            hint = self.hint("{preview} вложения  {open} открыть  ") + hint
+            hint = self.hint(self.tr("media_hint")) + hint
         if self.boundary and self.style_mode != Mode.json:
             last, count = self.boundary
             for i, message in enumerate(rows):
                 if message.id > last and message.sender != "me":
                     lines[i] = (
-                        Text(f"── Непрочитанные · {count} ──\n", self.palette.accent)
-                        + lines[i]
+                        Text(self.tr("unread", count), self.palette.accent) + lines[i]
                     )
                     break
         if rows and (self.compact_view or self.post is not None):
@@ -1189,21 +1181,21 @@ class TeleLog(App):
         if not value.startswith(":") or value.startswith("::"):
             if self.listing:
                 event.input.value = value
-                hint.update("Выберите чат через :use или вернитесь через :back")
+                hint.update(self.tr("choose_chat"))
                 return
             if isinstance(self.current, Feed):
                 event.input.value = value
-                hint.update("Лента только для чтения")
+                hint.update(self.tr("read_only"))
                 return
             body = value.removeprefix(":")
             if self.remote:
                 name = self.current
-                hint.update("Отправка…")
+                hint.update(self.tr("sending"))
                 try:
                     sent = await self.remote.send(name, body)
                 except (OSError, ValueError, RuntimeError, RPCError) as exc:
                     event.input.value = value
-                    hint.update(f"Нет подтверждения отправки ({type(exc).__name__})")
+                    hint.update(self.tr("send_error", type(exc).__name__))
                     return
                 self.merge(name, [sent])
             else:
@@ -1215,6 +1207,19 @@ class TeleLog(App):
         match value.split():
             case [":feed", *args]:
                 self.feed_command(args)
+            case [":lang", code] if code in LANGUAGES:
+                prefs = replace(self.prefs, language=code)
+                try:
+                    prefs.save()
+                except OSError:
+                    self.notify(self.tr("save_error"), severity="error")
+                else:
+                    self.apply_settings(
+                        prefs, self.scheme, self.style_mode, self.compact
+                    )
+                    self.notify(LANGUAGES[code])
+            case [":lang", *_]:
+                hint.update(":lang " + "|".join(LANGUAGES))
             case [":settings"]:
                 await self.action_settings()
             case [":preview"]:
@@ -1294,7 +1299,7 @@ class TeleLog(App):
                     try:
                         validate_colors(colors)
                     except ValueError as exc:
-                        hint.update(str(exc))
+                        hint.update(error_text(exc, self.tr))
                         return
                 else:
                     hint.update(
@@ -1317,17 +1322,15 @@ class TeleLog(App):
                 self.prefs.theme = self.scheme
                 self.persist()
             case [":theme", *_]:
-                hint.update(
-                    f"Тема {self.scheme.value}   •   :theme terminal|mono|classic"
-                )
+                hint.update(self.tr("theme", self.scheme.value))
             case [":start", screen] if screen in Start:
                 try:
                     self.prefs.start = Start(screen)
                     self.prefs.save()
                 except OSError:
-                    hint.update("Не удалось сохранить настройку")
+                    hint.update(self.tr("save_error"))
                 else:
-                    hint.update(f"Стартовый экран для --live сохранён: {screen}")
+                    hint.update(self.tr("start_saved", screen))
             case [":more"] if self.remote and not self.listing:
                 self.load_history(older=True)
             case [":use", number] if (
@@ -1342,21 +1345,21 @@ class TeleLog(App):
             case [":mode", name] if name in Mode:
                 self.set_mode(Mode(name))
             case [":help"]:
-                hint.update(HELP)
+                hint.update(self.tr("help"))
             case _:
-                hint.update("Проверьте команду или аргумент. " + HELP)
+                hint.update(self.tr("invalid_command") + self.tr("help"))
 
 
 async def live_session(mode, start, scheme, prefs):
-    client, remember = client_for_user()
+    client, remember = client_for_user(prefs.tr)
     try:
         await client.start(
-            phone=lambda: input("Номер телефона (+...): "),
-            code_callback=lambda: getpass("Код Telegram: "),
-            password=lambda: getpass("Пароль 2FA: "),
+            phone=lambda: input(prefs.tr("phone")),
+            code_callback=lambda: getpass(prefs.tr("code")),
+            password=lambda: getpass(prefs.tr("password")),
         )
         remember()
-        remote = Telegram(client)
+        remote = Telegram(client, prefs.tr)
         await remote.dialogs()
         try:
             await TeleLog(mode, remote, start, scheme, prefs).run_async()
@@ -1368,23 +1371,25 @@ async def live_session(mode, start, scheme, prefs):
 
 def run(
     live: Annotated[
-        bool, typer.Option("--live", help="Подключить личный Telegram")
+        bool, typer.Option("--live", help=startup_text("live_help"))
     ] = False,
-    demo: bool = typer.Option(False, "--demo", help="Открыть локальные тестовые чаты"),
+    demo: bool = typer.Option(False, "--demo", help=startup_text("demo_help")),
     theme: Annotated[
-        Scheme | None, typer.Option("--theme", help="Цветовая схема на один запуск")
+        Scheme | None, typer.Option("--theme", help=startup_text("theme_help"))
     ] = None,
     mode: Annotated[Mode | None, typer.Option("--mode")] = None,
     start: Annotated[
-        Start | None, typer.Option("--start", help="Стартовый экран на один запуск")
+        Start | None, typer.Option("--start", help=startup_text("start_help"))
     ] = None,
 ):
     if live == demo:
-        raise typer.BadParameter("Укажите один режим подключения --demo или --live")
+        raise typer.BadParameter(startup_text("choose_mode"))
     try:
         prefs = Preferences.load()
     except (ValueError, TypeError, OSError) as exc:
-        raise typer.BadParameter(f"Проверьте настройки {Preferences.path()}") from exc
+        raise typer.BadParameter(
+            startup_text("config_error", Preferences.path())
+        ) from exc
     if live:
         use_project_interpreter()
         try:
@@ -1395,7 +1400,7 @@ def run(
             )
         except (EOFError, OSError, ValueError, RuntimeError, RPCError) as exc:
             typer.echo(
-                f"Ошибка Telegram ({type(exc).__name__}). Проверьте подключение и данные входа.",
+                prefs.tr("telegram_error", type(exc).__name__),
                 err=True,
             )
             raise typer.Exit(1) from None

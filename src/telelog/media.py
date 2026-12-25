@@ -133,27 +133,25 @@ class Gallery(ModalScreen):
                 result = 1
             if result not in (10, 11):
                 if result:
-                    self.notify(
-                        "Окно недоступно. Попробуйте :open из ленты", severity="warning"
-                    )
+                    self.notify(self.app.tr("window_error"), severity="warning")
                 return
             self.index = (self.index + (1 if result == 11 else -1)) % len(self.items)
             self.show_item()
 
     def show_item(self):
         item = self.items[self.index]
-        zoom = "Enter увеличить   " if item.kind == "IMG" else ""
+        zoom = self.app.tr("zoom") if item.kind == "IMG" else ""
         self.query_one("#caption", Static).update(
-            f"{self.index + 1}/{len(self.items)}   ← →   {zoom}{self.app.key('open')} открыть   Esc назад"
+            self.app.tr(
+                "gallery", self.index + 1, len(self.items), zoom, self.app.key("open")
+            )
         )
         panel = self.query_one("#picture", Static)
         if item.kind != "IMG":
             self.workers.cancel_group(self, "photo")
-            panel.update(
-                f"[{item.kind}]  {self.app.key('open')} открыть во внешнем приложении"
-            )
+            panel.update(self.app.tr("external", item.kind, self.app.key("open")))
             return
-        panel.update("Загрузка…")
+        panel.update(self.app.tr("loading"))
 
         async def load():
             try:
@@ -169,7 +167,7 @@ class Gallery(ModalScreen):
                 RPCError,
                 Image.DecompressionBombError,
             ):
-                panel.update("Не удалось показать изображение")
+                panel.update(self.app.tr("image_error"))
 
         self.run_worker(load(), exclusive=True, group="photo")
 

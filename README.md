@@ -84,6 +84,12 @@ In the folder list, ≡ indicates the number of feeds. Feeds appear above regula
 | `:feed read on` / `:feed read off` | Enable or disable read receipts for the open feed |
 | `:feed delete Morning News` | Delete the local feed and keep the original chats |
 
+## Interface language
+
+Use `:lang en` for English or `:lang ru` for Russian (default). You can also open **F12 → Основные → Язык интерфейса** or **F12 → General → Interface language** and save. Changes apply immediately and persist across sessions. Refresh any other open settings tabs to see the new language. Commands, keyboard bindings, messages, and user-defined names stay unchanged.
+
+To add a translation, copy `src/telelog/locales/en.json` to a new language file such as `de.json`. Translate the values, keeping the keys, placeholders, spacing and command syntax intact. Register the code and native name in `LANGUAGES` in `src/telelog/i18n.py`. Run `uv run pytest -q tests/test_i18n.py` to check keys and placeholders.
+
 ## Browser settings
 
 Press **F12** or enter `:settings` to open the local settings page in your default browser. Use the General, Appearance and Keyboard tabs to change startup, unread sorting, themes, formats, compact view, interface elements and key bindings. The preview uses sample messages. Chat aliases remain available through `:alias` and `:unalias` in the terminal.
