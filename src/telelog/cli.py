@@ -15,16 +15,17 @@ from textual.app import App, ComposeResult
 from textual.containers import Horizontal, VerticalScroll
 from textual.widgets import Input, Static
 
-from .colors import PALETTES, Scheme, load_scheme, save_scheme
+from .colors import PALETTES, Scheme, validate_colors
 from .media import Gallery, demo_photo, open_file
 from .model import Message, demo_chats, group_posts
 from .modes import Mode, preview, render
 from .preferences import Preferences
+from .settings import SettingsServer
 from .shortcuts import ACTIONS, bindings, key_label
-from .startup import Start, load_start, save_start
+from .startup import Start
 from .telegram import Telegram, client_for_user
 
-HELP = ":download  :preview  :open  :keys  :bind ACTION KEY  :unbind ACTION  :resetkeys  :set brand|hints|prompt|remember|unread_first on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :folder N  :ls  :use <номер или имя>  :more  :mode docker|minimal|spring|json  :q  •  :: для текста с двоеточием"
+HELP = ":settings  :color post #RRGGBB  :color reset  :download  :preview  :open  :keys  :bind ACTION KEY  :unbind ACTION  :resetkeys  :set brand|hints|prompt|remember|unread_first on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :folder N  :ls  :use <номер или имя>  :more  :mode docker|minimal|spring|json  :q  •  :: для текста с двоеточием"
 
 
 class CommandInput(Input):
@@ -75,7 +76,7 @@ class TeleLog(App):
         mode: Mode | None = None,
         remote: Telegram | None = None,
         start: Start | None = None,
-        scheme: Scheme = Scheme.terminal,
+        scheme: Scheme | None = None,
         prefs: Preferences | None = None,
     ):
         super().__init__()
@@ -84,7 +85,8 @@ class TeleLog(App):
         self.keys = (
             {name: str(peer) for peer, name in remote.names.items()} if remote else {}
         )
-        self.scheme = scheme
+        self.scheme = scheme or self.prefs.theme
+        self.settings_server = SettingsServer(self)
         self.media_temp = None
         self.transfer = ""
         self.opening = None
@@ -149,6 +151,38 @@ class TeleLog(App):
             self.query_one(Input).placeholder = self.placeholder
             self.redraw_chat()
 
+    async def action_settings(self):
+        try:
+            url = await self.settings_server.start()
+        except OSError:
+            self.notify("Не удалось запустить страницу настроек", severity="error")
+            return
+        self.run_worker(self.settings_server.open_browser(url))
+
+    def apply_settings(self, prefs, scheme, mode, compact):
+        self.prefs = prefs
+        self.scheme = scheme
+        self.shortcuts = bindings(prefs.shortcuts)
+        if (mode, compact) != (self.style_mode, self.compact):
+            self.expanded = False
+        self.style_mode, self.compact = mode, compact
+        self.apply_scheme()
+        self.query_one("#prompt").display = prefs.prompt
+        self.query_one("#hint").display = prefs.hints
+        field = self.query_one(Input)
+        if self.listing:
+            field.placeholder = "" if prefs.prompt else "Поиск по названию или :команда"
+            if self.listing == "chats":
+                self.refresh_chats()
+            else:
+                self.show_list(reset=False, overview=True)
+        else:
+            field.placeholder = self.placeholder
+            if self.reading is not None:
+                self.draw_reader()
+            else:
+                self.redraw_chat(stay=True)
+
     def key(self, name):
         return key_label(self.shortcuts, name)
 
@@ -183,7 +217,7 @@ class TeleLog(App):
 
     @property
     def palette(self):
-        return PALETTES[self.scheme]
+        return PALETTES[self.scheme]._replace(**self.prefs.colors.get(self.scheme, {}))
 
     def apply_scheme(self):
         self.screen.set_class(self.scheme != Scheme.classic, "quiet")
@@ -204,7 +238,8 @@ class TeleLog(App):
             self.redraw_chat()
             self.load_history()
 
-    def on_unmount(self):
+    async def on_unmount(self):
+        await self.settings_server.close()
         if self.media_temp:
             self.media_temp.cleanup()
         if self.remote and hasattr(self, "listener"):
@@ -932,6 +967,8 @@ class TeleLog(App):
             self.redraw_chat()
             return
         match value.split():
+            case [":settings"]:
+                await self.action_settings()
             case [":preview"]:
                 self.action_preview()
             case [":download"]:
@@ -995,6 +1032,29 @@ class TeleLog(App):
                 self.show_list()
             case [":back"]:
                 self.action_close_list()
+            case [":color", *args]:
+                colors = self.prefs.colors.copy()
+                if args == ["reset"]:
+                    colors.pop(self.scheme, None)
+                elif len(args) == 2:
+                    key, value = args
+                    colors[self.scheme] = colors.get(self.scheme, {}) | {key: value}
+                    try:
+                        validate_colors(colors)
+                    except ValueError as exc:
+                        hint.update(str(exc))
+                        return
+                else:
+                    hint.update(
+                        ":color post|selection|accent|sender|info|muted #RRGGBB   :color reset"
+                    )
+                    return
+                self.prefs.colors = colors
+                self.persist()
+                if self.listing:
+                    self.show_list(reset=False, overview=self.listing == "folders")
+                else:
+                    self.redraw_chat(stay=True)
             case [":theme", choice] if choice in Scheme:
                 self.scheme = Scheme(choice)
                 self.apply_scheme()
@@ -1002,19 +1062,16 @@ class TeleLog(App):
                     self.show_list(reset=False, overview=self.listing == "folders")
                 else:
                     self.redraw_chat()
-                try:
-                    save_scheme(self.scheme)
-                except OSError:
-                    hint.update(
-                        "Тема изменена только до выхода. Не удалось сохранить настройку"
-                    )
+                self.prefs.theme = self.scheme
+                self.persist()
             case [":theme", *_]:
                 hint.update(
                     f"Тема {self.scheme.value}   •   :theme terminal|mono|classic"
                 )
             case [":start", screen] if screen in Start:
                 try:
-                    save_start(Start(screen))
+                    self.prefs.start = Start(screen)
+                    self.prefs.save()
                 except OSError:
                     hint.update("Не удалось сохранить настройку")
                 else:
@@ -1081,7 +1138,7 @@ def run(
         try:
             asyncio.run(
                 live_session(
-                    mode, start or load_start(), theme or load_scheme(), prefs=prefs
+                    mode, start or prefs.start, theme or prefs.theme, prefs=prefs
                 )
             )
         except (EOFError, OSError, ValueError, RuntimeError, RPCError) as exc:
@@ -1091,7 +1148,7 @@ def run(
             )
             raise typer.Exit(1) from None
         return
-    TeleLog(mode, start=start, scheme=theme or load_scheme(), prefs=prefs).run()
+    TeleLog(mode, start=start, scheme=theme, prefs=prefs).run()
 
 
 def use_project_interpreter():

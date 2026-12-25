@@ -1,3 +1,4 @@
+import re
 from enum import StrEnum
 from pathlib import Path
 from typing import NamedTuple
@@ -25,18 +26,27 @@ PALETTES = {
     Scheme.mono: Palette(
         "#949494", "#ababab", "#949494", "#818181", "#272727", "#171717"
     ),
-    Scheme.classic: Palette("cyan", "yellow", "green", "dim", "#21475d", "#203447"),
+    Scheme.classic: Palette(
+        "#56e5ee", "#ffd866", "#95e875", "#a3b7c9", "#21475d", "#2d506c"
+    ),
 }
 
 
-def load_scheme():
+def legacy_scheme():
     try:
         return Scheme((Path.home() / ".config/telelog/theme").read_text().strip())
     except (OSError, ValueError):
         return Scheme.terminal
 
 
-def save_scheme(scheme: Scheme):
-    path = Path.home() / ".config/telelog/theme"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(scheme.value + "\n")
+def validate_colors(colors):
+    if not isinstance(colors, dict) or colors.keys() - PALETTES.keys():
+        raise ValueError("Неизвестная цветовая схема")
+    for values in colors.values():
+        if not isinstance(values, dict) or values.keys() - set(Palette._fields):
+            raise ValueError("Неизвестный элемент палитры")
+        if any(
+            not isinstance(v, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", v)
+            for v in values.values()
+        ):
+            raise ValueError("Укажите цвет в формате #RRGGBB")

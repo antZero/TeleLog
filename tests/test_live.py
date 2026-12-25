@@ -71,16 +71,17 @@ def test_live_offline():
 
 
 def test_start_screens(tmp_path, monkeypatch):
-    from telelog.startup import Start, load_start
+    from telelog.preferences import Preferences
+    from telelog.startup import Start
 
     monkeypatch.setenv("HOME", str(tmp_path))
-    assert load_start() == Start.folders
+    assert Preferences.load().start == Start.folders
 
     async def session():
         remote = Telegram(Mock())
         remote.folders = [("Все", ["saved"])]
         remote.history = AsyncMock(return_value=[])
-        app = TeleLog(remote=remote, start=load_start())
+        app = TeleLog(remote=remote, start=Preferences.load().start)
         async with app.run_test() as pilot:
             assert app.listing == "folders" and app.current is None
             await pilot.press("enter", "escape", "f2")
@@ -88,7 +89,7 @@ def test_start_screens(tmp_path, monkeypatch):
             field = app.query_one(Input)
             field.value = ":start chats"
             await pilot.press("enter")
-            assert load_start() == Start.chats
+            assert Preferences.load().start == Start.chats
             remote.history.assert_not_awaited()
             await pilot.press("enter", "enter")
             assert app.current == "saved"

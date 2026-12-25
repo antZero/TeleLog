@@ -1,0 +1,154 @@
+"""Loopback settings UI. Only the browser fragment carries the session token."""
+
+import asyncio
+import secrets
+import webbrowser
+from dataclasses import asdict
+from importlib.resources import files
+
+from aiohttp import web
+
+from .colors import PALETTES
+from .media import Gallery
+from .preferences import Preferences
+from .shortcuts import ACTIONS, bindings
+
+
+def key_fields(mapping):
+    return {
+        name: ",".join(key for key, action in mapping.items() if action == name)
+        for name in ACTIONS
+    }
+
+
+class SettingsServer:
+    def __init__(self, app):
+        self.app = app
+        self.runner = None
+        self.timer = None
+
+    async def start(self):
+        if not self.runner:
+            site = web.Application(client_max_size=65536)
+            site.router.add_get("/", self.page)
+            site.router.add_get("/settings", self.api)
+            site.router.add_put("/settings", self.api)
+            runner = web.AppRunner(site, access_log=None)
+            await runner.setup()
+            try:
+                await web.TCPSite(runner, "127.0.0.1", 0).start()
+            except OSError:
+                await runner.cleanup()
+                raise
+            self.runner = runner
+            self.origin = f"http://127.0.0.1:{runner.addresses[0][1]}"
+            self.token = secrets.token_urlsafe(32)
+        self.touch()
+        return f"{self.origin}/#{self.token}"
+
+    def touch(self):
+        if self.timer:
+            self.timer.cancel()
+        self.timer = asyncio.get_running_loop().call_later(
+            30 * 60, lambda: asyncio.create_task(self.close())
+        )
+
+    async def close(self):
+        if self.timer:
+            self.timer.cancel()
+            self.timer = None
+        if self.runner:
+            runner, self.runner = self.runner, None
+            await runner.cleanup()
+
+    async def open_browser(self, url):
+        try:
+            if await asyncio.to_thread(webbrowser.open_new_tab, url):
+                return
+        except (webbrowser.Error, OSError):
+            pass
+        self.app.notify(f"Откройте в браузере: {url}", timeout=30)
+
+    async def page(self, request):
+        return web.Response(
+            text=files("telelog").joinpath("settings.html").read_text(encoding="utf-8"),
+            content_type="text/html",
+            headers={
+                "Cache-Control": "no-store",
+                "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+                "Referrer-Policy": "no-referrer",
+            },
+        )
+
+    def snapshot(self):
+        data = asdict(self.app.prefs)
+        del data["aliases"]
+        data.update(
+            theme=self.app.scheme,
+            mode=self.app.style_mode,
+            compact=self.app.compact,
+            shortcuts=key_fields(self.app.shortcuts),
+        )
+        return data
+
+    async def api(self, request):
+        if (
+            request.headers.get("Authorization") != f"Bearer {self.token}"
+            or request.headers.get("Origin", self.origin) != self.origin
+            or f"http://{request.host}" != self.origin
+        ):
+            raise web.HTTPForbidden()
+        self.touch()
+        if request.method == "PUT":
+            if request.content_type != "application/json":
+                raise web.HTTPUnsupportedMediaType()
+            try:
+                payload = await request.json()
+                current = self.snapshot()
+                if payload["base"] != current:
+                    raise web.HTTPConflict(
+                        text="Настройки изменились. Загрузите их заново."
+                    )
+                if isinstance(self.app.screen, Gallery):
+                    raise web.HTTPConflict(
+                        text="Закройте галерею и повторите сохранение."
+                    )
+                data = payload["values"]
+                if (
+                    data.keys() != current.keys()
+                    or data["shortcuts"].keys() != ACTIONS.keys()
+                ):
+                    raise ValueError("Неполные настройки")
+                prefs = Preferences.from_dict(data)
+                prefs.aliases = self.app.prefs.aliases
+                scheme, mode, compact = prefs.theme, prefs.mode, prefs.compact
+                if scheme == self.app.scheme:
+                    prefs.theme = self.app.prefs.theme
+                if not prefs.remember or (
+                    self.app.prefs.remember and mode == self.app.style_mode
+                ):
+                    prefs.mode = self.app.prefs.mode
+                if not prefs.remember:
+                    prefs.compact = self.app.prefs.compact
+                if prefs.shortcuts == current["shortcuts"]:
+                    prefs.shortcuts = self.app.prefs.shortcuts
+                elif key_fields(bindings(prefs.shortcuts)) == key_fields(bindings({})):
+                    prefs.shortcuts = {}
+                prefs.save()
+            except (KeyError, AttributeError, TypeError, ValueError) as exc:
+                raise web.HTTPBadRequest(text=str(exc)) from exc
+            except OSError as exc:
+                raise web.HTTPInternalServerError(
+                    text="Не удалось записать настройки"
+                ) from exc
+            self.app.apply_settings(prefs, scheme, mode, compact)
+        return web.json_response(
+            {
+                "values": self.snapshot(),
+                "defaults": key_fields(bindings({})),
+                "palettes": {
+                    name: palette._asdict() for name, palette in PALETTES.items()
+                },
+            },
+            headers={"Cache-Control": "no-store"},
+        )

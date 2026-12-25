@@ -37,7 +37,7 @@ Live mode opens the folder list by default. TeleLog waits until you open a chat 
 | `:start chats` | All chats |
 | `:start saved` | Saved Messages |
 
-The setting is stored in `~/.config/telelog/start`. Override it for one launch with `uv run telelog --live --start chats`. The demo starts in the backend chat unless you pass `--start`.
+The setting is stored in `~/.config/telelog/config.json`. Override it for one launch with `uv run telelog --live --start chats`. The demo starts in the backend chat unless you pass `--start`.
 
 **In live mode, pressing Enter in a chat sends your message to Telegram.** Check the recipient in the top bar before sending.
 
@@ -66,6 +66,14 @@ The setting is stored in `~/.config/telelog/start`. Override it for one launch w
 | Enter | Send a message or run a command |
 | `::example` | Send a message starting with a literal colon |
 | `:help` / `:q` | Show help or quit |
+
+## Browser settings
+
+Press **F12** or enter `:settings` to open the local settings page in your default browser. Use the General, Appearance and Keyboard tabs to change startup, unread sorting, themes, formats, compact view, interface elements and key bindings. The preview uses sample messages. Chat aliases remain available through `:alias` and `:unalias` in the terminal.
+
+Save to apply changes immediately. The startup screen applies on the next live launch. If settings changed in the terminal while the page was open, reload the settings before editing again. Existing `theme` and `start` files are imported into `config.json` on the next save.
+
+The page runs on 127.0.0.1 with a random port and session token. Keep the link private. The server stops when TeleLog exits or after 30 minutes without a settings request. Open `:settings` again to reconnect. To reassign F12, use a command such as `:bind settings ctrl+n`.
 
 ## Custom keyboard shortcuts
 
@@ -103,6 +111,10 @@ TeleLog saves these settings in `~/.config/telelog/config.json`. By default, cha
 
 ## Color themes
 
+In **F12 → Оформление**, select a theme and use its color swatches to preview a selected post and list row. Save to apply. Each theme has its own overrides. The palette reset button affects only the selected theme.
+
+In the terminal, use `:color post #34495E` to change the selected post background in the active theme. Other keys are `selection` (list selection), `accent`, `sender`, `info` and `muted` (timestamps). Use `:color reset` to restore the active palette.
+
 Type `:theme` to see the active theme. Change it from any chat or list.
 
 | Command | Appearance |
@@ -111,7 +123,7 @@ Type `:theme` to see the active theme. Change it from any chat or list.
 | `:theme mono` | Grayscale text and selection on black |
 | `:theme classic` | Original dark blue interface with bright accents |
 
-TeleLog remembers your choice in `~/.config/telelog/theme`. For a one-time override, run `uv run telelog --live --theme mono`. Themes work independently of message formats and compact reading.
+TeleLog remembers your choice in `~/.config/telelog/config.json`. For a one-time override, run `uv run telelog --live --theme mono`. Themes work independently of message formats and compact reading.
 
 ## Photos and attachments
 

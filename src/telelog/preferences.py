@@ -3,12 +3,16 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+from .colors import Scheme, legacy_scheme, validate_colors
 from .modes import Mode
 from .shortcuts import bindings
+from .startup import Start, legacy_start
 
 
 @dataclass
 class Preferences:
+    theme: Scheme = Scheme.terminal
+    start: Start = Start.folders
     brand: bool = False
     hints: bool = True
     prompt: bool = True
@@ -16,6 +20,7 @@ class Preferences:
     mode: Mode = Mode.docker
     unread_first: bool = False
     compact: bool = False
+    colors: dict[str, dict[str, str]] = field(default_factory=dict)
     aliases: dict[str, str] = field(default_factory=dict)
     shortcuts: dict[str, str] = field(default_factory=dict)
 
@@ -26,12 +31,28 @@ class Preferences:
     @classmethod
     def load(cls):
         try:
-            data = json.loads(cls.path().read_text())
+            try:
+                raw = cls.path().read_text(encoding="utf-8")
+            except UnicodeDecodeError:
+                # Older installations used the platform encoding.
+                raw = cls.path().read_text()
+            data = json.loads(raw)
         except FileNotFoundError:
-            return cls()
+            data = {}
         if not isinstance(data, dict):
             raise TypeError
+        if "theme" not in data:
+            data["theme"] = legacy_scheme()
+        if "start" not in data:
+            data["start"] = legacy_start()
+        return cls.from_dict(data)
+
+    @classmethod
+    def from_dict(cls, data):
         prefs = cls(**data)
+        prefs.theme = Scheme(prefs.theme)
+        prefs.start = Start(prefs.start)
+        validate_colors(prefs.colors)
         bindings(prefs.shortcuts)
         prefs.mode = Mode(prefs.mode)
         if any(
@@ -55,7 +76,9 @@ class Preferences:
     def save(self):
         path = self.path()
         path.parent.mkdir(parents=True, exist_ok=True)
-        with NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as temp:
+        with NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=path.parent, delete=False
+        ) as temp:
             json.dump(asdict(self), temp, ensure_ascii=False, indent=2)
             temp.write("\n")
         Path(temp.name).replace(path)

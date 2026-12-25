@@ -77,7 +77,8 @@ def test_compact_posts():
 
 
 def test_theme_switch(tmp_path, monkeypatch):
-    from telelog.colors import Scheme, load_scheme
+    from telelog.colors import Scheme
+    from telelog.preferences import Preferences
 
     monkeypatch.setenv("HOME", str(tmp_path))
 
@@ -91,11 +92,11 @@ def test_theme_switch(tmp_path, monkeypatch):
             field.value = ":theme classic"
             await pilot.press("enter")
             assert bar.styles.background.hex == "#193347"
-            assert app.compact and load_scheme() == Scheme.classic
+            assert app.compact and Preferences.load().theme == Scheme.classic
             await pilot.press("f1", "f1")
             field.value = ":theme mono"
             await pilot.press("enter")
-            assert app.listing == "folders" and load_scheme() == Scheme.mono
+            assert app.listing == "folders" and Preferences.load().theme == Scheme.mono
             assert bar.styles.background.hex == "#000000"
             assert app.palette.accent == app.palette.info
 
