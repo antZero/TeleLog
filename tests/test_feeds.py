@@ -173,3 +173,53 @@ def test_feed_read_receipts():
             assert not Preferences.load().feed_receipts
 
     asyncio.run(run())
+
+
+def test_feed_navigation_reuses_wrapped_posts(monkeypatch):
+    from telelog import history
+    from telelog.cli import History
+
+    async def run():
+        prefs = Preferences(feeds={"demo:0": {"News": ["demo:backend", "demo:coffee"]}})
+        app = TeleLog(prefs=prefs)
+        app.current = Feed("demo:0", "News")
+        now = datetime.now(UTC)
+        for name in ("backend", "coffee"):
+            app.chats[name] = [
+                Message(
+                    now + timedelta(seconds=i),
+                    name,
+                    f"{i} " + "длинная строка " * 45,
+                    i,
+                )
+                for i in range(60)
+            ]
+        render = Mock(wraps=history.render)
+        monkeypatch.setattr(history, "render", render)
+        async with app.run_test(size=(205, 15)) as pilot:
+            await pilot.pause()
+            messages = app.query_one(history.Messages)
+            view = app.query_one(History)
+            for compact in (False, True):
+                if compact:
+                    await pilot.press("f7")
+                render.reset_mock()
+                blocks = messages.blocks
+                await pilot.press("up", "up", "up", "up", "down")
+                assert messages.blocks is blocks
+                render.assert_not_called()
+                assert app.post == messages.rows[messages.selected]
+                assert view.scroll_y == messages.offsets[messages.selected]
+                assert str(app.palette.post) in str(
+                    list(messages.render_line(view.scroll_y))
+                )
+                assert str(app.palette.post) not in str(
+                    list(messages.render_line(messages.offsets[messages.selected - 1]))
+                )
+                selected = app.post
+                await pilot.resize_terminal(85 if not compact else 105, 15)
+                await pilot.pause()
+                assert messages.blocks is not blocks and app.post == selected
+                assert render.called
+
+    asyncio.run(run())

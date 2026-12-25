@@ -17,10 +17,11 @@ from textual.widgets import Input, Static
 
 from .colors import PALETTES, Scheme, validate_colors
 from .feeds import Feed, timeline, validate_feeds, validate_receipts
+from .history import Messages
 from .i18n import LANGUAGES, error_text, startup_text
 from .media import Gallery, demo_photo, open_file
 from .model import Message, demo_chats, group_posts
-from .modes import Mode, preview, render
+from .modes import Mode
 from .preferences import Preferences
 from .search import SearchScreen
 from .settings import SettingsServer
@@ -393,7 +394,7 @@ class TeleLog(App):
     def compose(self) -> ComposeResult:
         yield Static(id="bar", markup=False)
         with History(id="history"):
-            yield Static(id="messages", markup=False)
+            yield Messages()
         yield Static(id="transfer", markup=False)
         yield Static(self.chat_hint(), id="hint", markup=False)
         with Horizontal(id="command"):
@@ -869,13 +870,15 @@ class TeleLog(App):
                 self.post = None
             self.redraw_chat()
 
-    def on_resize(self):
-        if self.compact_view and not isinstance(self.screen, (Gallery, SearchScreen)):
-            self.call_after_refresh(self.redraw_chat)
+    def resize_history(self):
+        if not self.listing and not isinstance(self.screen, (Gallery, SearchScreen)):
+            self.redraw_chat()
 
     def action_move(self, step):
-        rows = self.posts()
+        messages = self.query_one(Messages)
+        rows = messages.rows
         if self.reading is not None:
+            rows = self.posts()
             target = rows.index(self.reading) + step
             if 0 <= target < len(rows):
                 self.reading = rows[target]
@@ -883,7 +886,9 @@ class TeleLog(App):
                 self.acknowledge_feed_post(self.reading)
             return
         if not self.listing and rows:
-            index = rows.index(self.post) if self.post in rows else len(rows) - 1
+            index = (
+                messages.selected if messages.selected is not None else len(rows) - 1
+            )
             if index == 0 and step < 0:
                 self.load_history(older=True)
                 return
@@ -894,8 +899,20 @@ class TeleLog(App):
                 self.post = rows[target]
             else:
                 self.post = None
-            self.expanded = False
-            self.redraw_chat()
+            if self.expanded:
+                self.expanded = False
+                self.redraw_chat()
+            else:
+                messages.selected = (
+                    target if self.compact_view or self.post is not None else None
+                )
+                messages.refresh()
+                view = self.query_one(History)
+                if self.post is None:
+                    view.scroll_end(animate=False)
+                else:
+                    view.scroll_to(y=messages.offsets[target], animate=False)
+                self.update_chat_hint(rows, target)
             if self.post is None:
                 self.acknowledge()
             return
@@ -1057,7 +1074,7 @@ class TeleLog(App):
                 self.remote.read_max.get(self.current, 0),
                 self.remote.unread[self.current],
             )
-        lines = []
+        posts = []
         for message in rows:
             if (
                 alias
@@ -1073,17 +1090,39 @@ class TeleLog(App):
                 source = self.label(message.source)
                 if message.sender != source:
                     message = replace(message, sender=f"{source} · {message.sender}")
-            lines.append(render(message, source, self.style_mode, self.palette))
-        hint = self.chat_hint()
+            posts.append((message, source))
         width = max(4, view.scrollable_content_region.width or self.size.width - 4)
         selected = rows.index(self.post) if self.post in rows else len(rows) - 1
+        divider = {}
+        if self.boundary and self.style_mode != Mode.json:
+            last, count = self.boundary
+            for i, message in enumerate(rows):
+                if message.id > last and message.sender != "me":
+                    divider[i] = self.tr("unread", count)
+                    break
+        messages = self.query_one(Messages)
+        messages.show_posts(
+            rows,
+            posts,
+            width,
+            self.style_mode,
+            self.palette,
+            self.compact_view,
+            selected if self.compact_view or self.post is not None else None,
+            self.expanded,
+            divider,
+        )
+        if rows and self.post is not None and not incoming and not stay:
+            self.call_after_refresh(
+                view.scroll_to, y=messages.offsets[selected], animate=False
+            )
+        if not stay and self.post is None:
+            view.scroll_end(animate=False)
+        self.update_chat_hint(rows, selected)
+
+    def update_chat_hint(self, rows, selected):
+        hint = self.chat_hint()
         if self.compact_view and rows:
-            lines = [
-                line
-                if i == selected and self.expanded
-                else preview(line, width, self.palette)
-                for i, line in enumerate(lines)
-            ]
             hint = (
                 self.hint(self.tr("compact_hint"))
                 + (self.tr("collapse") if self.expanded else self.tr("expand"))
@@ -1095,28 +1134,10 @@ class TeleLog(App):
                 hint = self.tr("empty_feed")
         if rows and rows[selected].attachments:
             hint = self.hint(self.tr("media_hint")) + hint
-        if self.boundary and self.style_mode != Mode.json:
-            last, count = self.boundary
-            for i, message in enumerate(rows):
-                if message.id > last and message.sender != "me":
-                    lines[i] = (
-                        Text(self.tr("unread", count), self.palette.accent) + lines[i]
-                    )
-                    break
-        if rows and (self.compact_view or self.post is not None):
-            lines[selected].stylize(f"on {self.palette.post}")
-        if rows and self.post is not None and not incoming and not stay:
-            gap = int(self.compact_view)
-            y = sum(
-                len(line.wrap(self.console, width)) + gap for line in lines[:selected]
-            )
-            self.call_after_refresh(view.scroll_to, y=y, animate=False)
-        separator = Text("\n\n" if self.compact_view else "\n")
-        self.query_one("#messages", Static).update(separator.join(lines))
-        if not stay and self.post is None:
-            view.scroll_end(animate=False)
-        self.query_one("#hint", Static).display = self.prefs.hints
-        self.query_one("#hint", Static).update(hint)
+        widget = self.query_one("#hint", Static)
+        widget.display = self.prefs.hints
+        if widget.content != hint:
+            widget.update(hint)
 
     def cycle(self, step):
         modes = list(Mode)
