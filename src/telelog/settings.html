@@ -88,6 +88,7 @@ nav{flex-wrap:wrap}
 <section>
 <label>{{html:web_feed}}<select id="feedChoice"></select></label>
 <label>{{html:web_name}}<input type="text" id="feedTitle" maxlength="80" placeholder="{{html:web_news}}"></label>
+<label><span>{{html:web_dedup}}<small>{{html:web_dedup_note}}</small></span><input type="checkbox" id="feedDedup"></label>
 <label><span>{{html:web_read}}<small>{{html:web_read_note}}</small></span><input type="checkbox" id="feedReceipts"></label>
 <label>{{html:web_search}}<input type="search" id="findChat" placeholder="{{html:web_chat}}"></label>
 </section>
@@ -236,6 +237,7 @@ function feedCount(){
 function selectFeed(){
  const title=el('feedChoice').value
  el('feedTitle').value=title
+ el('feedDedup').checked=feedBase.dedup.includes(title)
  el('feedReceipts').checked=feedBase.receipts.includes(title)
  el('deleteFeed').hidden=!title
  el('findChat').value=''
@@ -256,15 +258,18 @@ async function loadFeeds(save=false,remove=false){
   const old=el('feedChoice').value
   const feeds=new Map(Object.entries(feedBase.feeds))
   feeds.delete(old)
+  const dedup=new Set(feedBase.dedup)
+  dedup.delete(old)
   const receipts=new Set(feedBase.receipts)
   receipts.delete(old)
   if(!remove){
    if(!title||feeds.has(title)) return statusText({{js:web_unique}},true)
+   if(el("feedDedup").checked) dedup.add(title)
    if(el("feedReceipts").checked) receipts.add(title)
    feeds.set(title,Array.from(el('sources').querySelectorAll(':checked'),i=>i.value))
   }
   opts.method='PUT'
-  opts.body=JSON.stringify({base:feedBase,feeds:Object.fromEntries(feeds),receipts:[...receipts]})
+  opts.body=JSON.stringify({base:feedBase,feeds:Object.fromEntries(feeds),receipts:[...receipts],dedup:[...dedup]})
  }
  el('save').textContent={{js:web_save_feed}}
  el('save').disabled=el('reload').disabled=el('feedPanel').inert=true

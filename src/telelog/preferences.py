@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from .colors import Scheme, legacy_scheme, validate_colors
-from .feeds import validate_feeds, validate_receipts
+from .feeds import validate_feed_options, validate_feeds
 from .i18n import LANGUAGES, translate
 from .modes import Mode
 from .shortcuts import bindings
@@ -25,6 +25,7 @@ class Preferences:
     unread_first: bool = False
     compact: bool = False
     colors: dict[str, dict[str, str]] = field(default_factory=dict)
+    feed_dedup: dict[str, list[str]] = field(default_factory=dict)
     feed_receipts: dict[str, list[str]] = field(default_factory=dict)
     feeds: dict[str, dict[str, list[str]]] = field(default_factory=dict)
     aliases: dict[str, str] = field(default_factory=dict)
@@ -64,7 +65,8 @@ class Preferences:
         prefs.theme = Scheme(prefs.theme)
         prefs.start = Start(prefs.start)
         validate_feeds(prefs.feeds)
-        validate_receipts(prefs.feeds, prefs.feed_receipts)
+        validate_feed_options(prefs.feeds, prefs.feed_receipts)
+        validate_feed_options(prefs.feeds, prefs.feed_dedup)
         validate_colors(prefs.colors)
         bindings(prefs.shortcuts)
         prefs.mode = Mode(prefs.mode)

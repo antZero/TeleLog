@@ -223,3 +223,64 @@ def test_feed_navigation_reuses_wrapped_posts(monkeypatch):
                 assert render.called
 
     asyncio.run(run())
+
+
+def test_group_rules():
+    from dataclasses import replace
+
+    from telelog.feeds import collapse_duplicates
+    from telelog.model import Attachment
+
+    first = Message(datetime.now(UTC), "A", "news " * 20, 1, source="A")
+    copy = replace(first, source="B", body="news\n" * 20)
+    groups = collapse_duplicates([first, copy, replace(copy, source="C")])
+    assert len(groups) == 1 and [x.source for x in groups[0].copies] == ["B", "C"]
+    for other in (
+        replace(copy, source="A"),
+        replace(copy, time=first.time + timedelta(hours=25)),
+        replace(copy, reply_to=5),
+        replace(copy, attachments=(Attachment(1, "IMG", ".jpg"),)),
+        replace(copy, body=first.body + "!"),
+    ):
+        assert len(collapse_duplicates([first, other])) == 2
+    assert (
+        len(collapse_duplicates([replace(first, body="OK"), replace(copy, body="OK")]))
+        == 2
+    )
+
+
+def test_feed_dedup_reader_and_source():
+    async def run():
+        app = TeleLog()
+        now = datetime.now(UTC)
+        text = "Публикация для тестирования. " * 5
+        app.chats["backend"] = [Message(now, "ira", text, 1)]
+        app.chats["alex"] = [Message(now + timedelta(minutes=1), "alex", text, 1)]
+        app.chats["coffee"] = []
+        async with app.run_test() as pilot:
+            app.save_feeds(
+                app.folder_key, {"News": ["demo:backend", "demo:alex", "demo:coffee"]}
+            )
+            app.feed_command(["open", "News"])
+            assert len(app.posts()) == 2
+            field = app.query_one(Input)
+            field.value = ":feed dedup on"
+            await pilot.press("enter")
+            assert (
+                len(app.posts()) == 1
+                and "(+1)" in app.query_one("#messages").content.plain
+            )
+            assert Preferences.load().feed_dedup == {"demo:0": ["News"]}
+            await pilot.press("f9")
+            assert "2 · alex" in app.query_one("#messages").content.plain
+            app.merge("coffee", [Message(now - timedelta(minutes=1), "ira", text, 1)])
+            assert app.reading.source == "coffee"
+            assert "3 · alex" in app.query_one("#messages").content.plain
+            field.value = ":source 3"
+            await pilot.press("enter")
+            assert app.current == "alex" and app.post == app.chats["alex"][0]
+            app.feed_command(["open", "News"])
+            app.feed_command(["dedup", "off"])
+            assert len(app.posts()) == 3 and not Preferences.load().feed_dedup
+
+    asyncio.run(run())

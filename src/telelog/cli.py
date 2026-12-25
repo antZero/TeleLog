@@ -16,7 +16,7 @@ from textual.containers import Horizontal, VerticalScroll
 from textual.widgets import Input, Static
 
 from .colors import PALETTES, Scheme, validate_colors
-from .feeds import Feed, timeline, validate_feeds, validate_receipts
+from .feeds import Feed, timeline, update_options, validate_feeds
 from .history import Messages
 from .i18n import LANGUAGES, error_text, startup_text
 from .media import Gallery, demo_photo, open_file
@@ -182,25 +182,26 @@ class TeleLog(App):
             name.partition(" · ")[2] if self.remote and name != "saved" else name
         )
 
-    def save_feeds(self, folder, feeds, receipts=None):
+    def dedup_enabled(self):
+        return isinstance(
+            self.current, Feed
+        ) and self.current.title in self.prefs.feed_dedup.get(self.current.folder, [])
+
+    def save_feeds(self, folder, feeds, receipts=None, dedup=None):
         created = [
             title for title in feeds if title not in self.prefs.feeds.get(folder, {})
         ]
         updated = self.prefs.feeds | {folder: feeds}
         validate_feeds(updated)
-        if receipts is None:
-            receipts = [
-                title
-                for title in self.prefs.feed_receipts.get(folder, [])
-                if title in feeds
-            ]
-        flags = self.prefs.feed_receipts.copy()
-        if receipts == []:
-            flags.pop(folder, None)
-        else:
-            flags[folder] = receipts
-        validate_receipts(updated, flags)
-        prefs = replace(self.prefs, feeds=updated, feed_receipts=flags)
+        was_grouped = self.dedup_enabled()
+        prefs = replace(
+            self.prefs,
+            feeds=updated,
+            feed_receipts=update_options(
+                updated, folder, self.prefs.feed_receipts, receipts
+            ),
+            feed_dedup=update_options(updated, folder, self.prefs.feed_dedup, dedup),
+        )
         prefs.save()
         members_changed = isinstance(self.current, Feed) and (
             self.prefs.feeds.get(folder, {}).get(self.current.title)
@@ -218,13 +219,20 @@ class TeleLog(App):
         if (
             isinstance(self.current, Feed)
             and self.current.folder == folder
-            and members_changed
+            and (members_changed or was_grouped != self.dedup_enabled())
         ):
-            self.post = self.reading = None
-            self.expanded = False
+            if members_changed:
+                self.post = self.reading = None
+                self.expanded = False
+            else:
+                self.refresh_group_selection()
             if not self.listing:
-                self.redraw_chat()
-                self.load_history()
+                if self.reading:
+                    self.draw_reader()
+                else:
+                    self.redraw_chat()
+                if members_changed:
+                    self.load_history()
         if self.listing == "folders":
             self.show_list(reset=False, overview=True)
         elif self.listing == "chats":
@@ -235,24 +243,30 @@ class TeleLog(App):
                 self.refresh_chats()
 
     def feed_command(self, args):
-        if args in (["read", "on"], ["read", "off"]):
+        if len(args) == 2 and args[0] in ("read", "dedup") and args[1] in ("on", "off"):
             if self.listing or not isinstance(self.current, Feed):
                 self.notify(self.tr("open_feed"))
                 return
             folder, title = self.current.folder, self.current.title
-            enabled = set(self.prefs.feed_receipts.get(folder, []))
+            option = "receipts" if args[0] == "read" else "dedup"
+            settings = (
+                self.prefs.feed_receipts
+                if option == "receipts"
+                else self.prefs.feed_dedup
+            )
+            enabled = set(settings.get(folder, []))
             if args[1] == "on":
                 enabled.add(title)
             else:
                 enabled.discard(title)
             try:
-                self.save_feeds(folder, self.prefs.feeds[folder], sorted(enabled))
+                self.save_feeds(
+                    folder, self.prefs.feeds[folder], **{option: sorted(enabled)}
+                )
             except OSError:
                 self.notify(self.tr("save_error"), severity="error")
                 return
-            self.notify(
-                self.tr("receipts_on") if args[1] == "on" else self.tr("receipts_off")
-            )
+            self.notify(self.tr(f"{option}_{args[1]}"))
             return
         folder = self.selected_folder
         key_folder = self.folder_id(folder)
@@ -438,10 +452,30 @@ class TeleLog(App):
             for handler in self.listener:
                 self.remote.client.remove_event_handler(handler)
 
+    def refresh_group_selection(self):
+        rows = self.posts()
+        for attr in ("post", "reading", "feed_post"):
+            old = getattr(self, attr, None)
+            if old and old.source:
+                match = next(
+                    (row for row in rows if old == row or old in row.copies), None
+                )
+                if match:
+                    setattr(self, attr, match)
+
     def merge(self, name, messages):
         indexed = {m.id: m for m in self.chats[name]}
         indexed.update({m.id: m for m in messages})
         self.chats[name] = sorted(indexed.values(), key=lambda m: m.id)
+        if self.showing(name) and self.dedup_enabled() and (self.post or self.reading):
+            previous = self.reading
+            self.refresh_group_selection()
+            if (
+                previous
+                and (previous != self.reading or previous.copies != self.reading.copies)
+                and not isinstance(self.screen, (Gallery, SearchScreen))
+            ):
+                self.draw_reader(stay=True)
         if self.showing(name) and any(m.album for m in messages):
             albums = {
                 m.album: m for m in self.posts() if m.album and m.source in (None, name)
@@ -678,7 +712,9 @@ class TeleLog(App):
 
     def posts(self):
         if isinstance(self.current, Feed):
-            return timeline(self.chats, self.sources(self.current))
+            return timeline(
+                self.chats, self.sources(self.current), self.dedup_enabled()
+            )
         return group_posts(self.chats.get(self.current, []))
 
     def selected_items(self):
@@ -845,7 +881,7 @@ class TeleLog(App):
         self.draw_reader()
         self.acknowledge_feed_post(self.reading)
 
-    def draw_reader(self):
+    def draw_reader(self, *, stay=False):
         rows = self.posts()
         post = self.reading
         title = (
@@ -857,9 +893,17 @@ class TeleLog(App):
         self.query_one("#bar", Static).update(
             self.tr("reader_title", title, post.time, index, len(rows))
         )
-        self.query_one("#messages", Static).update(Text(post.display_body()))
+        body = Text(post.display_body())
+        if post.copies:
+            sources = "   ".join(
+                f"{i} · {self.label(item.source)}"
+                for i, item in enumerate((post, *post.copies), 1)
+            )
+            body = Text(f":source N   {sources}\n\n", self.palette.accent) + body
+        self.query_one("#messages", Static).update(body)
         self.query_one("#hint", Static).update(self.hint(self.tr("reader_hint")))
-        self.query_one(History).scroll_home(animate=False)
+        if not stay:
+            self.query_one(History).scroll_home(animate=False)
 
     def close_reader(self):
         self.reading = None
@@ -1137,9 +1181,16 @@ class TeleLog(App):
                 message = replace(message, sender=alias)
             source = title
             if message.source:
-                source = self.label(message.source)
-                if message.sender != source:
-                    message = replace(message, sender=f"{source} · {message.sender}")
+                label = self.label(message.source)
+                source = label + (
+                    f" (+{len(message.copies)})" if message.copies else ""
+                )
+                sender = (
+                    source
+                    if message.sender == label
+                    else f"{source} · {message.sender}"
+                )
+                message = replace(message, sender=sender)
             posts.append((message, source))
         width = max(4, view.scrollable_content_region.width or self.size.width - 4)
         selected = rows.index(self.post) if self.post in rows else len(rows) - 1
@@ -1179,7 +1230,12 @@ class TeleLog(App):
                 + self.hint(self.tr("compact_end"))
             )
         if isinstance(self.current, Feed):
-            hint = self.tr("source_hint") + hint
+            hint = (
+                self.tr(
+                    "sources_hint" if rows and rows[selected].copies else "source_hint"
+                )
+                + hint
+            )
             if not rows:
                 hint = self.tr("empty_feed")
         if rows and rows[selected].attachments:
@@ -1287,13 +1343,27 @@ class TeleLog(App):
             event.input.value = ""
             self.cancel_reply()
             return
-        if value == ":source" and isinstance(self.current, Feed) and not self.listing:
+        if (
+            value.split()[:1] == [":source"]
+            and isinstance(self.current, Feed)
+            and not self.listing
+        ):
             event.input.value = ""
             rows = self.posts()
             if rows:
                 post = self.reading or self.post or rows[-1]
-                self.switch(post.source)
-                self.post = replace(post, source=None)
+                sources = (post, *post.copies)
+                arg = value.removeprefix(":source").strip() or "1"
+                if (
+                    not arg.isdecimal()
+                    or len(arg) > 6
+                    or not 1 <= int(arg) <= len(sources)
+                ):
+                    self.notify(self.tr("source_range", len(sources)))
+                    return
+                original = sources[int(arg) - 1]
+                self.switch(original.source)
+                self.post = replace(original, source=None, copies=())
                 self.redraw_chat()
             return
         if value.split(maxsplit=1)[:1] == [":find"]:

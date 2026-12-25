@@ -107,7 +107,7 @@ class SettingsServer:
 
     def snapshot(self):
         data = asdict(self.app.prefs)
-        del data["aliases"], data["feeds"], data["feed_receipts"]
+        del data["aliases"], data["feeds"], data["feed_receipts"], data["feed_dedup"]
         data.update(
             theme=self.app.scheme,
             mode=self.app.style_mode,
@@ -134,6 +134,7 @@ class SettingsServer:
             "title": app.folder_title(index),
             "chats": chats,
             "feeds": feeds,
+            "dedup": app.prefs.feed_dedup.get(folder, []),
             "receipts": app.prefs.feed_receipts.get(folder, []),
         }
 
@@ -151,7 +152,9 @@ class SettingsServer:
                     key not in current["chats"] for ids in feeds.values() for key in ids
                 ):
                     raise ValueError(self.app.tr("unknown_source"))
-                self.app.save_feeds(current["folder"], feeds, data.get("receipts"))
+                self.app.save_feeds(
+                    current["folder"], feeds, data.get("receipts"), data.get("dedup")
+                )
             except (TypeError, ValueError, KeyError) as exc:
                 raise web.HTTPBadRequest(text=error_text(exc, self.app.tr)) from exc
             except OSError as exc:
@@ -191,6 +194,7 @@ class SettingsServer:
                 prefs = Preferences.from_dict(data)
                 prefs.feeds = self.app.prefs.feeds
                 prefs.feed_receipts = self.app.prefs.feed_receipts
+                prefs.feed_dedup = self.app.prefs.feed_dedup
                 prefs.aliases = self.app.prefs.aliases
                 scheme, mode, compact = prefs.theme, prefs.mode, prefs.compact
                 if scheme == self.app.scheme:

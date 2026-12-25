@@ -1,4 +1,5 @@
 from dataclasses import dataclass, replace
+from datetime import timedelta
 
 from .i18n import Label
 from .model import group_posts
@@ -35,10 +36,10 @@ def validate_feeds(folders):
                 raise ValueError(Label("bad_sources"))
 
 
-def validate_receipts(feeds, receipts):
-    if not isinstance(receipts, dict):
+def validate_feed_options(feeds, options):
+    if not isinstance(options, dict):
         raise TypeError(Label("bad_receipts"))
-    for folder, titles in receipts.items():
+    for folder, titles in options.items():
         if not isinstance(titles, list) or any(
             not isinstance(title, str) or title not in feeds.get(folder, {})
             for title in titles
@@ -46,10 +47,48 @@ def validate_receipts(feeds, receipts):
             raise ValueError(Label("unknown_feed"))
 
 
-def timeline(chats, sources):
+def update_options(feeds, folder, previous, titles):
+    if titles is None:
+        titles = [name for name in previous.get(folder, []) if name in feeds[folder]]
+    options = previous.copy()
+    if titles == []:
+        options.pop(folder, None)
+    else:
+        options[folder] = titles
+    validate_feed_options(feeds, options)
+    return options
+
+
+def collapse_duplicates(posts):
+    """Keep the earliest post and at most one copy from each other source."""
+    output = []
+    groups = {}
+    for post in posts:
+        if post.attachments or post.reply_to is not None or post.album:
+            output.append(post)
+            continue
+        text = " ".join(post.body.split())
+        if len(text) < 80:
+            output.append(post)
+            continue
+        index = groups.get(text)
+        if index is not None:
+            first = output[index]
+            if post.time - first.time <= timedelta(days=1) and all(
+                item.source != post.source for item in (first, *first.copies)
+            ):
+                output[index] = replace(first, copies=(*first.copies, post))
+                continue
+        groups[text] = len(output)
+        output.append(post)
+    return output
+
+
+def timeline(chats, sources, dedup=False):
     posts = (
         replace(post, source=name)
         for name in sources
         for post in group_posts(chats[name])
     )
-    return sorted(posts, key=lambda post: post.time)
+    ordered = sorted(posts, key=lambda post: post.time)
+    return collapse_duplicates(ordered) if dedup else ordered

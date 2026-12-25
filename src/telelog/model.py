@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 
 
@@ -15,6 +15,7 @@ class Message:
     attachments: tuple[Attachment, ...] = ()
     source: str | None = None
     reply_to: int | None = None
+    copies: tuple[Message, ...] = field(default=(), compare=False)
 
     def display_body(self):
         if not self.attachments:

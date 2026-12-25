@@ -1,5 +1,5 @@
 {
-  "help": ":reply  :cancel  :find ТЕКСТ  :set unread_only on|off  :lang ru|en  :feed read on|off  :source  :feed list  :feed new|add|remove|open|delete NAME  :settings  :color post #RRGGBB  :color reset  :download  :preview  :open  :keys  :bind ACTION KEY  :unbind ACTION  :resetkeys  :set brand|hints|prompt|remember|unread_first on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :folder N  :ls  :use <номер или имя>  :more  :mode docker|minimal|spring|json  :q  •  :: для текста с двоеточием",
+  "help": ":feed dedup on|off  :source N  :reply  :cancel  :find ТЕКСТ  :set unread_only on|off  :lang ru|en  :feed read on|off  :source  :feed list  :feed new|add|remove|open|delete NAME  :settings  :color post #RRGGBB  :color reset  :download  :preview  :open  :keys  :bind ACTION KEY  :unbind ACTION  :resetkeys  :set brand|hints|prompt|remember|unread_first on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :folder N  :ls  :use <номер или имя>  :more  :mode docker|minimal|spring|json  :q  •  :: для текста с двоеточием",
   "all": "Все",
   "work": "Работа",
   "personal": "Личные",
@@ -95,8 +95,8 @@
   "bad_feeds": "Неверный список лент",
   "bad_title": "Название ленты должно содержать от 1 до 80 символов",
   "bad_sources": "Неверный список источников",
-  "bad_receipts": "Неверные настройки прочтения",
-  "unknown_feed": "Неизвестная лента в настройках прочтения",
+  "bad_receipts": "Неверные настройки лент",
+  "unknown_feed": "Неизвестная лента в настройках",
   "credentials": "Получите API ID и API hash на https://my.telegram.org/apps",
   "attachment": "[вложение]",
   "event": "[событие]",
@@ -194,5 +194,11 @@
   "reply_hint": "↩ Ответ · {0} отмена   {1}: {2}",
   "open_chat_reply": "Сначала откройте чат",
   "feed_reply": "Лента только для чтения. Перейдите к посту через :source",
-  "no_reply": "Нет сообщения для ответа"
+  "no_reply": "Нет сообщения для ответа",
+  "web_dedup": "Объединять повторы",
+  "web_dedup_note": "Одинаковый текст от 80 символов из разных чатов за 24 часа. Ответы и вложения остаются отдельно.",
+  "dedup_on": "Повторы объединены",
+  "dedup_off": "Все посты показаны отдельно",
+  "sources_hint": ":source N источник   ",
+  "source_range": "Укажите номер источника от 1 до {0}"
 }

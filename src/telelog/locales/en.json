@@ -1,5 +1,5 @@
 {
-  "help": ":reply  :cancel  :find TEXT  :set unread_only on|off  :lang ru|en  :feed read on|off  :source  :feed list  :feed new|add|remove|open|delete NAME  :settings  :color post #RRGGBB  :color reset  :download  :preview  :open  :keys  :bind ACTION KEY  :unbind ACTION  :resetkeys  :set brand|hints|prompt|remember|unread_first on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :folder N  :ls  :use <number or name>  :more  :mode docker|minimal|spring|json  :q  •  :: to start a message with a colon",
+  "help": ":feed dedup on|off  :source N  :reply  :cancel  :find TEXT  :set unread_only on|off  :lang ru|en  :feed read on|off  :source  :feed list  :feed new|add|remove|open|delete NAME  :settings  :color post #RRGGBB  :color reset  :download  :preview  :open  :keys  :bind ACTION KEY  :unbind ACTION  :resetkeys  :set brand|hints|prompt|remember|unread_first on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :folder N  :ls  :use <number or name>  :more  :mode docker|minimal|spring|json  :q  •  :: to start a message with a colon",
   "all": "All",
   "work": "Work",
   "personal": "Personal",
@@ -95,8 +95,8 @@
   "bad_feeds": "Invalid feed list",
   "bad_title": "Feed names must contain 1 to 80 printable characters",
   "bad_sources": "Invalid source list",
-  "bad_receipts": "Invalid read receipt settings",
-  "unknown_feed": "Unknown feed in read receipt settings",
+  "bad_receipts": "Invalid feed settings",
+  "unknown_feed": "Unknown feed in settings",
   "credentials": "Get your API ID and API hash at https://my.telegram.org/apps",
   "attachment": "[attachment]",
   "event": "[event]",
@@ -194,5 +194,11 @@
   "reply_hint": "↩ Reply · {0} cancel   {1}: {2}",
   "open_chat_reply": "Open a chat first",
   "feed_reply": "Read-only feed. Use :source to open the original post",
-  "no_reply": "No message to reply to"
+  "no_reply": "No message to reply to",
+  "web_dedup": "Group duplicate posts",
+  "web_dedup_note": "Same text of at least 80 characters from different chats within 24 hours. Replies and attachments stay separate.",
+  "dedup_on": "Duplicate posts grouped",
+  "dedup_off": "Showing all posts separately",
+  "sources_hint": ":source N original chat   ",
+  "source_range": "Choose a source number from 1 to {0}"
 }

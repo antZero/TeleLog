@@ -98,9 +98,17 @@ In the folder list, ≡ indicates the number of feeds. Feeds appear above regula
 | `:feed remove Morning News` | Remove the currently open chat |
 | `:feed list` | Show the folder with its feeds at the top |
 | `:feed open Morning News` | Open a feed by name |
+| `:feed dedup on` / `:feed dedup off` | Group repeated posts in the open feed or show every copy |
+| `:source 2` | Open the second source listed in the reader |
 | `:source` | Jump to the selected post in its original chat. Normal read receipts apply there |
 | `:feed read on` / `:feed read off` | Enable or disable read receipts for the open feed |
 | `:feed delete Morning News` | Delete the local feed and keep the original chats |
+
+### Group repeated posts
+
+Enable **F12 → Feeds → Group duplicate posts** for an individual feed. This is off by default. TeleLog compares loaded text posts from different chats within 24 hours of the first publication. The text must match exactly after collapsing whitespace and contain at least 80 characters. Replies, albums and attachments stay separate.
+
+The first publication stays in the timeline. A label like `News (+2)` means two other chats posted the same text. Press **F9** to see the numbered sources, then use `:source 2` to open a particular copy. Unread totals and search results still cover all originals. If feed read receipts are enabled, opening a group marks messages only in the first source.
 
 ## Interface language
 
