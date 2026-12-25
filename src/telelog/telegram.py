@@ -112,6 +112,20 @@ class Telegram:
             )
         ]
 
+    async def search(self, name, query):
+        async for message in self.client.iter_messages(
+            self.peers[name], search=query, limit=None
+        ):
+            yield convert(message, self.translate)
+
+    async def context(self, name, message_id):
+        return [
+            convert(message, self.translate)
+            async for message in self.client.iter_messages(
+                self.peers[name], offset_id=message_id, add_offset=-11, limit=21
+            )
+        ]
+
     async def media_message(self, name, item):
         raw = await self.client.get_messages(self.peers[name], ids=item.message_id)
         if (

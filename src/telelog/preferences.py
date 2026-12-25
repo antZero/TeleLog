@@ -21,6 +21,7 @@ class Preferences:
     prompt: bool = True
     remember: bool = True
     mode: Mode = Mode.docker
+    unread_only: bool = False
     unread_first: bool = False
     compact: bool = False
     colors: dict[str, dict[str, str]] = field(default_factory=dict)
@@ -76,6 +77,7 @@ class Preferences:
                 prefs.remember,
                 prefs.compact,
                 prefs.unread_first,
+                prefs.unread_only,
             )
         ):
             raise ValueError

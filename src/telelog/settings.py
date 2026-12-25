@@ -15,6 +15,7 @@ from .colors import PALETTES
 from .i18n import LANGUAGES, error_text
 from .media import Gallery
 from .preferences import Preferences
+from .search import SearchScreen
 from .shortcuts import ACTIONS, bindings
 
 
@@ -141,7 +142,9 @@ class SettingsServer:
             try:
                 data = await request.json()
                 current = self.feed_data()
-                if data["base"] != current or isinstance(self.app.screen, Gallery):
+                if data["base"] != current or isinstance(
+                    self.app.screen, (Gallery, SearchScreen)
+                ):
                     raise web.HTTPConflict(text=self.app.tr("folder_changed"))
                 feeds = data["feeds"]
                 if not isinstance(feeds, dict) or any(
@@ -177,7 +180,7 @@ class SettingsServer:
                 current = self.snapshot()
                 if payload["base"] != current:
                     raise web.HTTPConflict(text=self.app.tr("changed"))
-                if isinstance(self.app.screen, Gallery):
+                if isinstance(self.app.screen, (Gallery, SearchScreen)):
                     raise web.HTTPConflict(text=self.app.tr("close_gallery"))
                 data = payload["values"]
                 if (

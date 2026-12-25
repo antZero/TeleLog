@@ -67,6 +67,16 @@ The setting is stored in `~/.config/telelog/config.json`. Override it for one la
 | `::example` | Send a message starting with a literal colon |
 | `:help` / `:q` | Show help or quit |
 
+## Search and unread chats
+
+Press **Ctrl+F** in a chat or feed, type a query and press **Enter**. You can also use `:find release notes`. Live mode searches Telegram history beyond the loaded messages. A feed searches each source and merges matches from newest to oldest. Demo mode searches local message text.
+
+- **F3** moves to an older match. **Shift+F3** returns to a newer one.
+- **PgUp / PgDn** scroll through the original chat around the match (up to 10 messages on either side). Literal matches are highlighted without regard to case.
+- **Esc** cancels search and returns to the previous position and draft. Searching does not send read receipts.
+
+Press **F11** in a chat list to show only chats and feeds with unread messages. The filter works alongside name search and persists across launches. Toggle it in **F12 → General → Unread only** or with `:set unread_only on` and `:set unread_only off`. If your terminal captures F11, use `:bind unread ctrl+g`. The search shortcut can be changed with `:bind find ctrl+r`.
+
 ## Custom feeds
 
 Select a folder with the arrow keys or open it, press **F12**, and choose **Ленты**. Enter a name, check the source chats and save the feed. The tab requests the current folder's chat names and IDs only when opened. To edit another folder, switch folders in TeleLog and reload the tab. Feed definitions stay in your local configuration.

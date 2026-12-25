@@ -59,6 +59,7 @@ nav{flex-wrap:wrap}
 <label>{{html:web_language}}<select id="language">{{options}}</select></label>
 <label><span>{{html:web_start}}<small>{{html:web_start_note}}</small></span>
 <select id="start"><option value="folders">{{html:web_folders}}</option><option value="chats">{{html:web_all}}</option><option value="saved">{{html:web_saved}}</option></select></label>
+<label>{{html:web_unread_only}}<input type="checkbox" id="unread_only"></label>
 <label>{{html:web_unread}}<input type="checkbox" id="unread_first"></label>
 <label><span>{{html:web_remember}}<small>{{html:web_remember_note}}</small></span><input type="checkbox" id="remember"></label>
 </section>
@@ -100,6 +101,7 @@ nav{flex-wrap:wrap}
 const el=id=>document.getElementById(id)
 const token=location.hash.slice(1)
 const names={
+ find:{{js:web_find}},unread:{{js:web_unread_only}},
  browse:{{js:web_browse}},back:{{js:web_back}},up:{{js:web_up}},down:{{js:web_down}},page_up:{{js:web_page_up}},
  page_down:{{js:web_page_down}},prev_mode:{{js:web_prev_mode}},next_mode:{{js:web_next_mode}},
  next_chat:{{js:web_next_chat}},prev_chat:{{js:web_prev_chat}},prev_folder:{{js:web_prev_folder}},

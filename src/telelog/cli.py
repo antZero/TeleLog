@@ -22,6 +22,7 @@ from .media import Gallery, demo_photo, open_file
 from .model import Message, demo_chats, group_posts
 from .modes import Mode, preview, render
 from .preferences import Preferences
+from .search import SearchScreen
 from .settings import SettingsServer
 from .shortcuts import ACTIONS, bindings, key_label
 from .startup import Start
@@ -310,6 +311,33 @@ class TeleLog(App):
             self.query_one(Input).placeholder = self.placeholder
             self.redraw_chat()
 
+    def action_find(self, initial=""):
+        if self.listing or self.current is None:
+            self.notify(self.tr("find_chat"))
+            return
+        sources = (
+            self.sources(self.current)
+            if isinstance(self.current, Feed)
+            else [self.current]
+        )
+        y = self.query_one(History).scroll_y
+
+        def restore(_):
+            if self.reading is None:
+                self.redraw_chat(stay=True)
+            self.call_after_refresh(
+                self.query_one(History).scroll_to, y=y, animate=False
+            )
+
+        self.push_screen(SearchScreen(sources, initial), restore)
+
+    def action_unread(self):
+        if self.listing != "chats":
+            return
+        self.prefs.unread_only = not self.prefs.unread_only
+        self.persist()
+        self.refresh_chats()
+
     async def action_settings(self):
         try:
             url = await self.settings_server.start()
@@ -497,7 +525,7 @@ class TeleLog(App):
         self.run_worker(send())
 
     def at_end(self):
-        if self.reading is not None or isinstance(self.screen, Gallery):
+        if self.reading is not None or isinstance(self.screen, (Gallery, SearchScreen)):
             return False
         view = self.query_one(History)
         return view.scroll_y >= view.max_scroll_y and not (
@@ -505,7 +533,12 @@ class TeleLog(App):
         )
 
     def scrolled(self, old, new):
-        if self.reading is not None or self.listing or not self.current:
+        if (
+            isinstance(self.screen, SearchScreen)
+            or self.reading is not None
+            or self.listing
+            or not self.current
+        ):
             return
         if new < old and new <= 1:
             self.load_history(older=True)
@@ -525,7 +558,9 @@ class TeleLog(App):
         if self.listing == "chats" and name in self.folders[self.folder][1]:
             self.refresh_chats()
         elif not self.listing and self.showing(name):
-            if self.reading is not None or isinstance(self.screen, Gallery):
+            if self.reading is not None or isinstance(
+                self.screen, (Gallery, SearchScreen)
+            ):
                 return
             follow = self.at_end()
             if follow:
@@ -613,7 +648,7 @@ class TeleLog(App):
                 not self.showing(name)
                 or self.listing
                 or self.reading is not None
-                or isinstance(self.screen, Gallery)
+                or isinstance(self.screen, (Gallery, SearchScreen))
             ):
                 return
             view = self.query_one(History)
@@ -835,7 +870,7 @@ class TeleLog(App):
             self.redraw_chat()
 
     def on_resize(self):
-        if self.compact_view and not isinstance(self.screen, Gallery):
+        if self.compact_view and not isinstance(self.screen, (Gallery, SearchScreen)):
             self.call_after_refresh(self.redraw_chat)
 
     def action_move(self, step):
@@ -931,6 +966,9 @@ class TeleLog(App):
                 )
                 for feed in feeds
             ]
+        if not overview and self.prefs.unread_only:
+            header += " · " + self.tr("web_unread_only")
+            rows = [row for row in rows if row[2]]
         rows = [row for row in rows if self.last_query in row[1].casefold()]
         self.matches = [row[0] for row in rows]
         if reset and active is None:
@@ -963,14 +1001,22 @@ class TeleLog(App):
             lines.append("\n")
         if not rows:
             lines.append(
-                self.tr("no_results") if self.last_query else self.tr("empty_folder"),
+                self.tr("no_results")
+                if self.last_query
+                else self.tr("no_unread")
+                if not overview and self.prefs.unread_only
+                else self.tr("empty_folder"),
                 "dim",
             )
         prefix = "TeleLog  /  " if self.prefs.brand else ""
         self.query_one("#bar", Static).update(f"{prefix}{header}   •   {len(rows)}")
         self.query_one("#messages", Static).update(lines)
         self.query_one("#hint", Static).display = self.prefs.hints
-        self.query_one("#hint", Static).update(self.hint(self.tr("list_hint")))
+        self.query_one("#hint", Static).update(
+            self.hint(
+                self.tr("list_hint") + ("" if overview else self.tr("filter_hint"))
+            )
+        )
         if reset:
             self.query_one(VerticalScroll).scroll_home(animate=False)
             self.call_after_refresh(self.follow_selection)
@@ -1171,6 +1217,10 @@ class TeleLog(App):
                 self.post = replace(post, source=None)
                 self.redraw_chat()
             return
+        if value.split(maxsplit=1)[:1] == [":find"]:
+            event.input.value = ""
+            self.action_find(value[5:].strip())
+            return
         if self.reading is not None and value not in (":preview", ":open", ":download"):
             self.close_reader()
         event.input.value = ""
@@ -1248,13 +1298,14 @@ class TeleLog(App):
                 "hints",
                 "remember",
                 "unread_first",
+                "unread_only",
             ) and state in ("on", "off"):
                 setattr(self.prefs, key, state == "on")
                 if key == "remember" and self.prefs.remember:
                     self.prefs.mode = self.style_mode
                     self.prefs.compact = self.compact
                 self.persist()
-                if key == "unread_first" and self.listing == "chats":
+                if key in ("unread_first", "unread_only") and self.listing == "chats":
                     self.refresh_chats()
                 else:
                     self.refresh_view()
