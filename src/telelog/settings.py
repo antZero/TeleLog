@@ -14,7 +14,6 @@ from aiohttp import web
 from .colors import PALETTES
 from .i18n import LANGUAGES, error_text
 from .media import Gallery
-from .preferences import Preferences
 from .search import SearchScreen
 from .shortcuts import ACTIONS, bindings
 
@@ -191,7 +190,7 @@ class SettingsServer:
                     or data["shortcuts"].keys() != ACTIONS.keys()
                 ):
                     raise ValueError(self.app.tr("incomplete"))
-                prefs = Preferences.from_dict(data)
+                prefs = type(self.app.prefs).from_dict(data)
                 prefs.feeds = self.app.prefs.feeds
                 prefs.feed_receipts = self.app.prefs.feed_receipts
                 prefs.feed_dedup = self.app.prefs.feed_dedup

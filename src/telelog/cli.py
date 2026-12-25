@@ -16,6 +16,7 @@ from textual.containers import Horizontal, VerticalScroll
 from textual.widgets import Input, Static
 
 from .colors import PALETTES, Scheme, validate_colors
+from .demo import Demo, DemoPreferences
 from .feeds import Feed, timeline, update_options, validate_feeds
 from .history import Messages
 from .i18n import LANGUAGES, error_text, startup_text
@@ -77,13 +78,15 @@ class TeleLog(App):
     def __init__(
         self,
         mode: Mode | None = None,
-        remote: Telegram | None = None,
+        remote: Telegram | Demo | None = None,
         start: Start | None = None,
         scheme: Scheme | None = None,
         prefs: Preferences | None = None,
     ):
         super().__init__()
-        self.prefs = prefs or Preferences()
+        self.demo = isinstance(remote, Demo)
+        self.demo_timer = None
+        self.prefs = prefs or (DemoPreferences() if self.demo else Preferences())
         self.shortcuts = bindings(self.prefs.shortcuts)
         self.keys = (
             {name: str(peer) for peer, name in remote.names.items()} if remote else {}
@@ -153,7 +156,7 @@ class TeleLog(App):
         return self.keys[name] if self.remote else f"demo:{name}"
 
     def folder_id(self, index):
-        if not self.remote:
+        if not self.remote or self.demo:
             return f"demo:{index}"
         folder_ids = getattr(self.remote, "folder_ids", range(len(self.folders)))
         return f"live:{self.keys.get('saved', 'saved')}:{folder_ids[index]}"
@@ -179,7 +182,9 @@ class TeleLog(App):
 
     def label(self, name):
         return self.alias(name) or (
-            name.partition(" · ")[2] if self.remote and name != "saved" else name
+            name.partition(" · ")[2]
+            if self.remote and not self.demo and name != "saved"
+            else name
         )
 
     def dedup_enabled(self):
@@ -432,10 +437,11 @@ class TeleLog(App):
         self.query_one("#prompt").display = self.prefs.prompt
         self.apply_scheme()
         self.query_one(Input).focus()
-        if self.remote:
+        if self.remote and not self.demo:
             self.listener = self.remote.listen(
                 self.receive, self.read_update, self.reconnect
             )
+        if self.remote:
             self.watch(self.query_one(History), "scroll_y", self.scrolled, init=False)
         if self.current is None:
             self.show_list(overview=self.start_screen == Start.folders)
@@ -443,8 +449,41 @@ class TeleLog(App):
             self.redraw_chat()
             self.load_history()
 
+    def demo_incoming(self):
+        if isinstance(self.current, Feed):
+            names = self.sources(self.current)
+        elif self.listing:
+            names = self.folders[self.selected_folder][1]
+        else:
+            names = [self.current]
+        names = [name for name in names if name and name != "saved"]
+        if names:
+            name = names[self.remote.sequence % len(names)]
+            self.receive(name, self.remote.incoming(name))
+        else:
+            self.notify(self.tr("demo_empty"))
+
+    def demo_command(self, args):
+        if args == ["next"]:
+            self.demo_incoming()
+        elif args == ["auto"]:
+            if self.demo_timer is None:
+                self.demo_timer = self.set_interval(8, self.demo_incoming)
+            self.notify(self.tr("demo_auto"))
+        elif args == ["stop"]:
+            if self.demo_timer:
+                self.demo_timer.stop()
+                self.demo_timer = None
+            self.notify(self.tr("demo_stop"))
+        elif args == ["sync"]:
+            self.reconnect()
+        else:
+            self.notify(":demo next | auto | stop | sync")
+
     async def on_unmount(self):
         await self.settings_server.close()
+        if self.demo:
+            await self.remote.stop_video()
         if self.media_temp:
             self.media_temp.cleanup()
         if self.remote and hasattr(self, "listener"):
@@ -1118,7 +1157,13 @@ class TeleLog(App):
                 else self.tr("empty_folder"),
                 "dim",
             )
-        prefix = "TeleLog  /  " if self.prefs.brand else ""
+        prefix = (
+            "TeleLog  /  DEMO  •  "
+            if self.demo
+            else "TeleLog  /  "
+            if self.prefs.brand
+            else ""
+        )
         self.query_one("#bar", Static).update(f"{prefix}{header}   •   {len(rows)}")
         self.query_one("#messages", Static).update(lines)
         self.query_one("#hint", Static).display = self.prefs.hints
@@ -1144,13 +1189,13 @@ class TeleLog(App):
             field.cursor_position = len(field.value)
         self.listing = False
         self.update_reply()
-        status = "LIVE" if self.remote else "DEMO"
+        status = "LIVE" if self.remote and not self.demo else "DEMO"
         rows = self.posts()
         if self.compact_view:
             status += " · " + self.key("compact")
         prefix = (
             f"TeleLog  /  {status}   •   "
-            if self.prefs.brand or not self.remote
+            if self.prefs.brand or not self.remote or self.demo
             else ""
         )
         alias = self.alias(self.current)
@@ -1416,6 +1461,8 @@ class TeleLog(App):
             self.redraw_chat()
             return
         match value.split():
+            case [":demo", *args] if self.demo:
+                self.demo_command(args)
             case [":feed", *args]:
                 self.feed_command(args)
             case [":lang", code] if code in LANGUAGES:
@@ -1557,7 +1604,10 @@ class TeleLog(App):
             case [":mode", name] if name in Mode:
                 self.set_mode(Mode(name))
             case [":help"]:
-                hint.update(self.tr("help"))
+                hint.update(
+                    (":demo next|auto|stop|sync  " if self.demo else "")
+                    + self.tr("help")
+                )
             case _:
                 hint.update(self.tr("invalid_command") + self.tr("help"))
 
@@ -1597,10 +1647,12 @@ def run(
     if live == demo:
         raise typer.BadParameter(startup_text("choose_mode"))
     try:
-        prefs = Preferences.load()
+        prefs = (DemoPreferences if demo else Preferences).load()
     except (ValueError, TypeError, OSError) as exc:
         raise typer.BadParameter(
-            startup_text("config_error", Preferences.path())
+            startup_text(
+                "config_error", (DemoPreferences if demo else Preferences).path()
+            )
         ) from exc
     if live:
         use_project_interpreter()
@@ -1617,7 +1669,9 @@ def run(
             )
             raise typer.Exit(1) from None
         return
-    TeleLog(mode, start=start, scheme=theme, prefs=prefs).run()
+    TeleLog(
+        mode, remote=Demo(), start=start or prefs.start, scheme=theme, prefs=prefs
+    ).run()
 
 
 def use_project_interpreter():

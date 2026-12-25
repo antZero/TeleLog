@@ -51,6 +51,8 @@ class Preferences:
             data = {}
         if not isinstance(data, dict):
             raise TypeError
+        if cls is not Preferences:
+            return cls.from_dict(data)
         if "theme" not in data:
             data["theme"] = legacy_scheme()
         if "start" not in data:

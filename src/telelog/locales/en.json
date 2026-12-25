@@ -57,7 +57,7 @@
   "sending": "Sending…",
   "send_error": "Delivery not confirmed ({0})",
   "theme": "Theme {0}   •   :theme terminal|mono|classic",
-  "start_saved": "Startup screen saved for --live: {0}",
+  "start_saved": "Startup screen saved: {0}",
   "invalid_command": "Check the command or argument. ",
   "phone": "Phone number (+...): ",
   "code": "Telegram code: ",
@@ -109,7 +109,7 @@
   "web_controls": "Keyboard",
   "web_feeds": "Feeds",
   "web_start": "Startup screen",
-  "web_start_note": "Next time you run --live",
+  "web_start_note": "Next launch in this mode",
   "web_folders": "Folders",
   "web_all": "All chats",
   "web_saved": "Saved Messages",
@@ -200,5 +200,8 @@
   "dedup_on": "Duplicate posts grouped",
   "dedup_off": "Showing all posts separately",
   "sources_hint": ":source N original chat   ",
-  "source_range": "Choose a source number from 1 to {0}"
+  "source_range": "Choose a source number from 1 to {0}",
+  "demo_empty": "Choose a chat or a feed with sources",
+  "demo_auto": "Demo · incoming messages every 8s · :demo stop",
+  "demo_stop": "Demo · incoming messages paused"
 }

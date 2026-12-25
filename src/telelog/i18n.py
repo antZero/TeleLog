@@ -1,4 +1,5 @@
 import json
+import sys
 from functools import cache
 from importlib.resources import files
 from pathlib import Path
@@ -26,7 +27,8 @@ def translate(language, key, *args):
 def startup_language():
     # Typer builds its help before loading the full configuration.
     try:
-        path = Path.home() / ".config/telelog/config.json"
+        filename = "demo.json" if "--demo" in sys.argv else "config.json"
+        path = Path.home() / ".config/telelog" / filename
         code = json.loads(path.read_text(encoding="utf-8")).get("language")
         if code in LANGUAGES:
             return code

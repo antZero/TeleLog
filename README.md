@@ -4,6 +4,8 @@
 
 TeleLog is an unofficial Telegram client for the terminal. Read channels and chat with friends in a Docker Compose-style log stream, switch to a minimal view, or display each message as JSON. You can change formats without leaving the chat.
 
+![TeleLog in Docker mode with an unread divider and a reply draft](docs/demo/chat.svg)
+
 ## Try the offline demo
 
 Run these commands from the project directory with [uv](https://docs.astral.sh/uv/) and Python 3.12 or newer.
@@ -12,7 +14,31 @@ Run these commands from the project directory with [uv](https://docs.astral.sh/u
 uv run telelog --demo
 ```
 
-The demo uses fictional conversations. Messages and drafts disappear when you quit.
+Explore five folders, ten fictional chats and three ready-made feeds without a Telegram account. Messages, drafts and read receipts reset on exit. The demo saves its own preferences, aliases and feeds in `~/.config/telelog/demo.json`. It never sends messages to Telegram.
+
+| Try this | What to look for |
+| --- | --- |
+| Open **All → Morning Brief** and press F7 | A compact feed with a long field report and a repeated announcement marked `(+1)`. Select it and press F9 to see both sources |
+| `:use backend` | Scroll up through 115 messages or run `:find archive checkpoint` to search beyond the first page |
+| ↑ then Ctrl+R | Reply to a selected message. Enter sends locally |
+| F1 then F11 | Filter the list to unread chats and feeds |
+| `:use coffee` then F10 | Browse a two-image album with the arrow keys |
+| `:use screening` then Ctrl+O | Play a silent four-second clip in a local player. The previous message contains a low-volume audio test |
+| `:use files` then `:download` | Open a sample text file in the system viewer |
+| F12 | Change the demo theme, shortcuts, language and feeds |
+
+Type `:demo next` to simulate one incoming message or `:demo auto` to receive one every eight seconds. Use `:demo stop` to pause and `:demo sync` to exercise the refresh after a simulated reconnect. For incoming messages, choose a chat other than Saved Messages or a feed with sources.
+
+![Morning Brief in compact mode with a grouped post and a photo](docs/demo/feed.svg)
+
+<details>
+<summary>Chat list and reproducible screenshots</summary>
+
+![Demo chats and feed with unread counts](docs/demo/chats.svg)
+
+Run `uv run python scripts/demo_screenshots.py` to regenerate these SVGs in `docs/demo/`. The script runs the terminal UI with fixed sample data and English defaults. It does not capture your desktop or use your account.
+
+</details>
 
 The default format is `docker`. Press **F2** or **F3** to cycle through `docker`, `minimal`, `json`, and `spring`. You can also choose a format at startup.
 
@@ -29,15 +55,15 @@ uv run telelog --demo --mode spring
 
 ## Choose a startup screen
 
-Live mode opens the folder list by default. TeleLog waits until you open a chat before requesting its message history. Before you open your first chat, Esc returns to the folder list.
+Both modes open the folder list by default. TeleLog waits until you open a chat before requesting its message history. Before you open your first chat, Esc returns to the folder list.
 
-| In-app command | Screen on future live launches |
+| In-app command | Screen on future launches of this mode |
 | --- | --- |
 | `:start folders` | Folder list (default) |
 | `:start chats` | All chats |
 | `:start saved` | Saved Messages |
 
-The setting is stored in `~/.config/telelog/config.json`. Override it for one launch with `uv run telelog --live --start chats`. The demo starts in the backend chat unless you pass `--start`.
+The live setting is stored in `~/.config/telelog/config.json`. Override it for one launch with `uv run telelog --live --start chats`. Demo startup preferences are stored separately in `demo.json`.
 
 **In live mode, pressing Enter in a chat sends your message to Telegram.** Check the recipient in the top bar before sending.
 
@@ -77,7 +103,7 @@ Feeds are read-only. Use `:source` to open the original chat before replying. Te
 
 ## Search and unread chats
 
-Press **Ctrl+F** in a chat or feed, type a query and press **Enter**. You can also use `:find release notes`. Live mode searches Telegram history beyond the loaded messages. A feed searches each source and merges matches from newest to oldest. Demo mode searches local message text.
+Press **Ctrl+F** in a chat or feed, type a query and press **Enter**. You can also use `:find release notes`. Live mode searches Telegram history beyond the loaded messages. A feed searches each source and merges matches from newest to oldest. Demo mode searches all local messages, including older history.
 
 - **F3** moves to an older match. **Shift+F3** returns to a newer one.
 - **PgUp / PgDn** scroll through the original chat around the match (up to 10 messages on either side). Literal matches are highlighted without regard to case.
@@ -120,7 +146,7 @@ To add a translation, copy `src/telelog/locales/en.json` to a new language file 
 
 Press **F12** or enter `:settings` to open the local settings page in your default browser. Use the General, Appearance and Keyboard tabs to change startup, unread sorting, themes, formats, compact view, interface elements and key bindings. The preview uses sample messages. Chat aliases remain available through `:alias` and `:unalias` in the terminal.
 
-Save to apply changes immediately. The startup screen applies on the next live launch. If settings changed in the terminal while the page was open, reload the settings before editing again. Existing `theme` and `start` files are imported into `config.json` on the next save.
+Save to apply changes immediately. The startup screen applies on the next launch of the current mode. If settings changed in the terminal while the page was open, reload the settings before editing again. Existing `theme` and `start` files are imported into `config.json` on the next save.
 
 The page runs on 127.0.0.1 with a random port and session token. Keep the link private. The server stops when TeleLog exits or after 30 minutes without a settings request. Open `:settings` again to reconnect. To reassign F12, use a command such as `:bind settings ctrl+n`.
 
