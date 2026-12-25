@@ -13,6 +13,7 @@ class Message:
     sender_id: int | None = None
     album: int | None = None
     attachments: tuple[Attachment, ...] = ()
+    source: str | None = None
 
     def display_body(self):
         if not self.attachments:

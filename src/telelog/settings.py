@@ -31,6 +31,8 @@ class SettingsServer:
         if not self.runner:
             site = web.Application(client_max_size=65536)
             site.router.add_get("/", self.page)
+            site.router.add_get("/feeds", self.api)
+            site.router.add_put("/feeds", self.api)
             site.router.add_get("/settings", self.api)
             site.router.add_put("/settings", self.api)
             runner = web.AppRunner(site, access_log=None)
@@ -82,7 +84,7 @@ class SettingsServer:
 
     def snapshot(self):
         data = asdict(self.app.prefs)
-        del data["aliases"]
+        del data["aliases"], data["feeds"], data["feed_receipts"]
         data.update(
             theme=self.app.scheme,
             mode=self.app.style_mode,
@@ -90,6 +92,52 @@ class SettingsServer:
             shortcuts=key_fields(self.app.shortcuts),
         )
         return data
+
+    def feed_data(self):
+        app = self.app
+        index = app.selected_folder
+        title, names = app.folders[index]
+        folder = app.folder_id(index)
+        feeds = app.prefs.feeds.get(folder, {})
+        chats = {app.chat_key(name): app.label(name) for name in names}
+        for members in feeds.values():
+            for key in members:
+                if key not in chats:
+                    name = app.chat_by_key.get(key)
+                    chats[key] = app.label(name) if name else "Недоступный чат"
+        return {
+            "folder": folder,
+            "index": index,
+            "title": title,
+            "chats": chats,
+            "feeds": feeds,
+            "receipts": app.prefs.feed_receipts.get(folder, []),
+        }
+
+    async def feed_api(self, request):
+        if request.method == "PUT":
+            try:
+                data = await request.json()
+                current = self.feed_data()
+                if data["base"] != current or isinstance(self.app.screen, Gallery):
+                    raise web.HTTPConflict(
+                        text="Папка изменилась или открыта галерея. Проверьте TeleLog и загрузите ленты заново."
+                    )
+                feeds = data["feeds"]
+                if not isinstance(feeds, dict) or any(
+                    key not in current["chats"] for ids in feeds.values() for key in ids
+                ):
+                    raise ValueError("Неизвестный источник")
+                self.app.save_feeds(current["folder"], feeds, data.get("receipts"))
+            except (TypeError, ValueError, KeyError) as exc:
+                raise web.HTTPBadRequest(text=str(exc)) from exc
+            except OSError as exc:
+                raise web.HTTPInternalServerError(
+                    text="Не удалось записать ленты"
+                ) from exc
+        return web.json_response(
+            self.feed_data(), headers={"Cache-Control": "no-store"}
+        )
 
     async def api(self, request):
         if (
@@ -99,6 +147,8 @@ class SettingsServer:
         ):
             raise web.HTTPForbidden()
         self.touch()
+        if request.path == "/feeds":
+            return await self.feed_api(request)
         if request.method == "PUT":
             if request.content_type != "application/json":
                 raise web.HTTPUnsupportedMediaType()
@@ -120,6 +170,8 @@ class SettingsServer:
                 ):
                     raise ValueError("Неполные настройки")
                 prefs = Preferences.from_dict(data)
+                prefs.feeds = self.app.prefs.feeds
+                prefs.feed_receipts = self.app.prefs.feed_receipts
                 prefs.aliases = self.app.prefs.aliases
                 scheme, mode, compact = prefs.theme, prefs.mode, prefs.compact
                 if scheme == self.app.scheme:

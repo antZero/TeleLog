@@ -88,8 +88,9 @@ class Gallery(ModalScreen):
     Gallery #caption {height: 1; color: #aaaaaa; text-align: center;}
     """
 
-    def __init__(self, items, download):
+    def __init__(self, items, download, source):
         super().__init__()
+        self.source = source
         self.items = items
         self.download = download
         self.index = 0
@@ -121,7 +122,7 @@ class Gallery(ModalScreen):
             )
             self.show_item()
         elif self.app.shortcuts.get(event.key) == "open":
-            self.app.open_item(self.items[self.index])
+            self.app.open_item(self.items[self.index], source=self.source)
 
     async def zoom(self):
         while self.items[self.index].kind == "IMG":

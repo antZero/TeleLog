@@ -90,6 +90,9 @@ class Telegram:
             self.names[dialog.id] = name
             self.unread[name] = dialog.unread_count
             self.read_max[name] = dialog.dialog.read_inbox_max_id
+        self.folder_ids = [0] + [
+            rule.id for rule in filters.filters if hasattr(rule, "id")
+        ]
         self.folders = build_folders(filters.filters, dialogs, self.names, me.id)
 
     async def history(self, name, offset=0):

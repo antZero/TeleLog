@@ -16,6 +16,7 @@ from textual.containers import Horizontal, VerticalScroll
 from textual.widgets import Input, Static
 
 from .colors import PALETTES, Scheme, validate_colors
+from .feeds import Feed, timeline, validate_feeds, validate_receipts
 from .media import Gallery, demo_photo, open_file
 from .model import Message, demo_chats, group_posts
 from .modes import Mode, preview, render
@@ -25,7 +26,7 @@ from .shortcuts import ACTIONS, bindings, key_label
 from .startup import Start
 from .telegram import Telegram, client_for_user
 
-HELP = ":settings  :color post #RRGGBB  :color reset  :download  :preview  :open  :keys  :bind ACTION KEY  :unbind ACTION  :resetkeys  :set brand|hints|prompt|remember|unread_first on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :folder N  :ls  :use <номер или имя>  :more  :mode docker|minimal|spring|json  :q  •  :: для текста с двоеточием"
+HELP = ":feed read on|off  :source  :feed list  :feed new|add|remove|open|delete NAME  :settings  :color post #RRGGBB  :color reset  :download  :preview  :open  :keys  :bind ACTION KEY  :unbind ACTION  :resetkeys  :set brand|hints|prompt|remember|unread_first on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :folder N  :ls  :use <номер или имя>  :more  :mode docker|minimal|spring|json  :q  •  :: для текста с двоеточием"
 
 
 class CommandInput(Input):
@@ -102,12 +103,14 @@ class TeleLog(App):
             ]
         )
         self.folder = 0
+        self.feed_limit = asyncio.Semaphore(4)
+        self.chat_by_key = {self.chat_key(name): name for name in self.chats}
         self.numbers = {name: str(i) for i, name in enumerate(self.chats)}
         self.loaded = set()
         self.stale = set()
         self.loading = set()
         self.exhausted = set()
-        self.acknowledging = set()
+        self.acknowledging = {}
         self.reading = None
         self.boundary = None
         self.listing = False
@@ -134,7 +137,154 @@ class TeleLog(App):
             return "saved"
         return self.keys[name] if self.remote else f"demo:{name}"
 
+    def folder_id(self, index):
+        if not self.remote:
+            return f"demo:{index}"
+        folder_ids = getattr(self.remote, "folder_ids", range(len(self.folders)))
+        return f"live:{self.keys.get('saved', 'saved')}:{folder_ids[index]}"
+
+    @property
+    def folder_key(self):
+        return self.folder_id(self.folder)
+
+    @property
+    def selected_folder(self):
+        if self.listing == "folders" and self.matches:
+            return self.matches[self.selection]
+        return self.folder
+
+    def sources(self, feed):
+        ids = self.prefs.feeds.get(feed.folder, {}).get(feed.title, [])
+        return [self.chat_by_key[key] for key in ids if key in self.chat_by_key]
+
+    def showing(self, name):
+        return self.current == name or (
+            isinstance(self.current, Feed) and name in self.sources(self.current)
+        )
+
+    def label(self, name):
+        return self.alias(name) or (
+            name.partition(" · ")[2] if self.remote and name != "saved" else name
+        )
+
+    def save_feeds(self, folder, feeds, receipts=None):
+        created = [
+            title for title in feeds if title not in self.prefs.feeds.get(folder, {})
+        ]
+        updated = self.prefs.feeds | {folder: feeds}
+        validate_feeds(updated)
+        if receipts is None:
+            receipts = [
+                title
+                for title in self.prefs.feed_receipts.get(folder, [])
+                if title in feeds
+            ]
+        flags = self.prefs.feed_receipts.copy()
+        if receipts == []:
+            flags.pop(folder, None)
+        else:
+            flags[folder] = receipts
+        validate_receipts(updated, flags)
+        prefs = replace(self.prefs, feeds=updated, feed_receipts=flags)
+        prefs.save()
+        members_changed = isinstance(self.current, Feed) and (
+            self.prefs.feeds.get(folder, {}).get(self.current.title)
+            != feeds.get(self.current.title)
+        )
+        self.prefs = prefs
+        if (
+            isinstance(self.current, Feed)
+            and self.current.folder == folder
+            and self.current.title not in feeds
+        ):
+            self.current = None
+            self.show_list()
+            return
+        if (
+            isinstance(self.current, Feed)
+            and self.current.folder == folder
+            and members_changed
+        ):
+            self.post = self.reading = None
+            self.expanded = False
+            if not self.listing:
+                self.redraw_chat()
+                self.load_history()
+        if self.listing == "folders":
+            self.show_list(reset=False, overview=True)
+        elif self.listing == "chats":
+            if created and folder == self.folder_key and not self.search_text():
+                self.show_list(reset=False, active=Feed(folder, created[0]))
+                self.call_after_refresh(self.follow_selection)
+            else:
+                self.refresh_chats()
+
+    def feed_command(self, args):
+        if args in (["read", "on"], ["read", "off"]):
+            if self.listing or not isinstance(self.current, Feed):
+                self.notify("Сначала откройте ленту")
+                return
+            folder, title = self.current.folder, self.current.title
+            enabled = set(self.prefs.feed_receipts.get(folder, []))
+            if args[1] == "on":
+                enabled.add(title)
+            else:
+                enabled.discard(title)
+            try:
+                self.save_feeds(folder, self.prefs.feeds[folder], sorted(enabled))
+            except OSError:
+                self.notify("Не удалось сохранить настройку", severity="error")
+                return
+            self.notify(
+                "При открытии поста Telegram отметит его и более ранние сообщения этого чата"
+                if args[1] == "on"
+                else "Отметки о прочтении выключены"
+            )
+            return
+        folder = self.selected_folder
+        key_folder = self.folder_id(folder)
+        feeds = self.prefs.feeds.get(key_folder, {}).copy()
+        if args == ["list"]:
+            self.folder = folder
+            self.show_list(
+                active=Feed(key_folder, next(iter(feeds))) if feeds else None
+            )
+            return
+        if len(args) < 2:
+            self.notify(":feed new|add|remove|open|delete НАЗВАНИЕ")
+            return
+        action, title = args[0], " ".join(args[1:])
+        if action == "new" and title not in feeds:
+            feeds[title] = []
+        elif title not in feeds:
+            self.notify("Лента не найдена в этой папке")
+            return
+        elif action == "open":
+            self.folder = folder
+            self.switch(Feed(key_folder, title))
+            return
+        elif action == "delete":
+            del feeds[title]
+        elif action in ("add", "remove"):
+            if self.listing or self.current not in self.folders[self.folder][1]:
+                self.notify("Откройте исходный чат в этой папке")
+                return
+            key = self.chat_key(self.current)
+            ids = [item for item in feeds[title] if item != key]
+            feeds[title] = ids + [key] if action == "add" else ids
+        else:
+            self.notify("Проверьте команду и название ленты")
+            return
+        try:
+            self.save_feeds(key_folder, feeds)
+        except (ValueError, OSError) as exc:
+            self.notify(str(exc), severity="error")
+            return
+        self.notify(f"Ленты обновлены · {title}")
+
     def alias(self, name):
+        if isinstance(name, Feed):
+            return None
         return self.prefs.aliases.get(self.chat_key(name))
 
     def persist(self):
@@ -251,11 +401,17 @@ class TeleLog(App):
         indexed = {m.id: m for m in self.chats[name]}
         indexed.update({m.id: m for m in messages})
         self.chats[name] = sorted(indexed.values(), key=lambda m: m.id)
-        if name == self.current and any(m.album for m in messages):
-            albums = {m.album: m for m in self.posts() if m.album}
+        if self.showing(name) and any(m.album for m in messages):
+            albums = {
+                m.album: m for m in self.posts() if m.album and m.source in (None, name)
+            }
             for attr in ("post", "reading", "feed_post"):
                 previous = getattr(self, attr, None)
-                if previous and previous.album in albums:
+                if (
+                    previous
+                    and previous.source in (None, name)
+                    and previous.album in albums
+                ):
                     setattr(self, attr, albums[previous.album])
 
     def reconnect(self):
@@ -279,39 +435,55 @@ class TeleLog(App):
         if self.listing == "chats" and name in self.folders[self.folder][1]:
             self.refresh_chats()
 
-    def acknowledge(self):
-        name = self.current
+    def acknowledge_feed_post(self, post):
+        feed = self.current
+        if not isinstance(feed, Feed) or feed.title not in self.prefs.feed_receipts.get(
+            feed.folder, []
+        ):
+            return
+        limit = max([post.id, *(item.message_id for item in post.attachments)])
+        self.acknowledge(post.source, limit)
+
+    def acknowledge(self, name=None, limit=None):
+        if name is None:
+            name = self.current
         if (
             not self.remote
             or self.listing
             or name == "saved"
             or name not in self.loaded
             or not self.chats[name]
-            or name in self.acknowledging
             or not self.remote.unread.get(name)
         ):
             return
         if name in self.stale:
             self.load_history()
             return
-        limit = self.chats[name][-1].id
+        if limit is None:
+            limit = self.chats[name][-1].id
         if limit <= self.remote.read_max.get(name, 0):
             return
-        self.acknowledging.add(name)
+        # Serialize read receipts per source while the reader moves between posts.
+        if name in self.acknowledging:
+            self.acknowledging[name] = max(limit, self.acknowledging[name])
+            return
+        self.acknowledging[name] = limit
 
         async def send():
             try:
-                await self.remote.acknowledge(name, limit)
+                while self.acknowledging[name] > self.remote.read_max.get(name, 0):
+                    target = self.acknowledging[name]
+                    await self.remote.acknowledge(name, target)
+                    if self.remote.read_max.get(name, 0) < target:
+                        remaining = sum(
+                            m.id > target and m.sender != "me" for m in self.chats[name]
+                        )
+                        self.read_update(name, target, remaining)
             except (OSError, ValueError, RuntimeError, RPCError):
                 self.notify("Не удалось подтвердить прочтение", severity="warning")
                 return
             finally:
-                self.acknowledging.discard(name)
-            if self.remote.read_max.get(name, 0) < limit:
-                remaining = sum(
-                    m.id > limit and m.sender != "me" for m in self.chats[name]
-                )
-                self.read_update(name, limit, remaining)
+                self.acknowledging.pop(name, None)
             if name == self.current and self.at_end():
                 self.acknowledge()
 
@@ -345,7 +517,7 @@ class TeleLog(App):
             self.remote.unread[name] += 1
         if self.listing == "chats" and name in self.folders[self.folder][1]:
             self.refresh_chats()
-        elif not self.listing and name == self.current:
+        elif not self.listing and self.showing(name):
             if self.reading is not None or isinstance(self.screen, Gallery):
                 return
             follow = self.at_end()
@@ -361,7 +533,25 @@ class TeleLog(App):
             view.scroll_to(y=y + view.virtual_size.height - height, animate=False)
 
     def load_history(self, older=False):
-        name = self.current
+        if isinstance(self.current, Feed):
+            if not self.remote:
+                return
+            sources = self.sources(self.current)
+            if older:
+                pending = [n for n in sources if n not in self.exhausted]
+                if not pending:
+                    self.notify("Больше сообщений нет")
+                    return
+                if all(self.chats[n] for n in pending):
+                    latest = max(self.chats[n][0].time for n in pending)
+                    pending = [n for n in pending if self.chats[n][0].time == latest]
+                sources = pending
+            for name in sources:
+                self.load_source(name, older)
+        else:
+            self.load_source(self.current, older)
+
+    def load_source(self, name, older):
         if (
             self.reading is not None
             or not self.remote
@@ -384,7 +574,8 @@ class TeleLog(App):
 
         async def fetch():
             try:
-                rows = await self.remote.history(name, offset)
+                async with self.feed_limit:
+                    rows = await self.remote.history(name, offset)
             except (OSError, ValueError, RuntimeError, RPCError) as exc:
                 self.notify(
                     f"История: {type(exc).__name__}. Повторите :more",
@@ -393,6 +584,8 @@ class TeleLog(App):
                 return
             finally:
                 self.loading.discard(name)
+            if not rows:
+                self.exhausted.add(name)
             if offset and not any(m.id < offset for m in rows):
                 self.exhausted.add(name)
                 if name == self.current and not self.listing:
@@ -409,13 +602,18 @@ class TeleLog(App):
             self.loaded.add(name)
             if not offset:
                 self.stale.discard(name)
-            if name != self.current or self.listing:
+            if (
+                not self.showing(name)
+                or self.listing
+                or self.reading is not None
+                or isinstance(self.screen, Gallery)
+            ):
                 return
             view = self.query_one(History)
             height, y = view.virtual_size.height, view.scroll_y
             self.redraw_chat(stay=bool(offset))
             if offset:
-                self.call_after_refresh(self.restore_position, name, height, y)
+                self.call_after_refresh(self.restore_position, self.current, height, y)
             else:
                 self.acknowledge()
 
@@ -431,6 +629,8 @@ class TeleLog(App):
         self.show_list(overview=self.listing == "chats")
 
     def posts(self):
+        if isinstance(self.current, Feed):
+            return timeline(self.chats, self.sources(self.current))
         return group_posts(self.chats.get(self.current, []))
 
     def selected_items(self):
@@ -476,7 +676,7 @@ class TeleLog(App):
         if not items:
             self.notify("В этом посте нет доступных вложений")
             return
-        name = self.current
+        name = (self.reading or self.post or self.posts()[-1]).source or self.current
 
         async def download(item, preview):
             return await self.download_item(name, item, preview)
@@ -485,13 +685,15 @@ class TeleLog(App):
             if self.reading is None:
                 self.redraw_chat(incoming=True, stay=True)
 
-        self.push_screen(Gallery(items, download), restore)
+        self.push_screen(Gallery(items, download, name), restore)
 
-    def open_item(self, item, *, stream=True):
+    def open_item(self, item, *, stream=True, source=None):
         if not item.suffix:
             self.notify("Этот формат не поддерживается", severity="warning")
             return
-        name = self.current
+        name = source or self.current
+        if isinstance(name, Feed):
+            name = (self.reading or self.post or self.posts()[-1]).source
 
         if self.opening is not None:
             self.notify(
@@ -552,11 +754,16 @@ class TeleLog(App):
         self.reading = self.post if self.post in rows else rows[-1]
         self.feed_post = self.reading
         self.draw_reader()
+        self.acknowledge_feed_post(self.reading)
 
     def draw_reader(self):
         rows = self.posts()
         post = self.reading
-        title = self.alias(self.current) or self.current
+        title = (
+            self.label(post.source)
+            if post.source
+            else self.alias(self.current) or self.current
+        )
         index = rows.index(post) + 1
         self.query_one("#bar", Static).update(
             f"{title}  /  {post.time:%H:%M:%S}  /  {index} из {len(rows)}"
@@ -621,6 +828,8 @@ class TeleLog(App):
             self.expanded = not self.expanded
             if self.post is None:
                 self.post = rows[-1]
+            if self.expanded:
+                self.acknowledge_feed_post(self.post)
             if not self.expanded and self.post == rows[-1]:
                 self.post = None
             self.redraw_chat()
@@ -636,6 +845,7 @@ class TeleLog(App):
             if 0 <= target < len(rows):
                 self.reading = rows[target]
                 self.draw_reader()
+                self.acknowledge_feed_post(self.reading)
             return
         if not self.listing and rows:
             index = rows.index(self.post) if self.post in rows else len(rows) - 1
@@ -707,17 +917,25 @@ class TeleLog(App):
         else:
             header = f"{self.folder} · {title}"
             for name in names:
-                label = self.alias(name) or (
-                    name.partition(" · ")[2]
-                    if self.remote and name != "saved"
-                    else name
-                )
+                label = self.label(name)
                 rows.append((name, label, unread.get(name) or ""))
             if self.prefs.unread_first:
                 rows.sort(key=lambda row: not row[2])
+            feeds = [
+                Feed(self.folder_key, key)
+                for key in self.prefs.feeds.get(self.folder_key, {})
+            ]
+            rows[:0] = [
+                (
+                    feed,
+                    feed.title,
+                    sum(unread.get(n, 0) for n in self.sources(feed)) or "",
+                )
+                for feed in feeds
+            ]
         rows = [row for row in rows if self.last_query in row[1].casefold()]
         self.matches = [row[0] for row in rows]
-        if reset:
+        if reset and active is None:
             active = self.folder if overview else self.current
         if reset or active is not None:
             self.selection = self.matches.index(active) if active in self.matches else 0
@@ -728,12 +946,18 @@ class TeleLog(App):
         lines = Text.assemble(lines)
         for index, (key, label, count) in enumerate(rows):
             selected = index == self.selection
-            number = key if overview else self.numbers[key]
+            number = (
+                "≡" if isinstance(key, Feed) else key if overview else self.numbers[key]
+            )
             line = Text(
                 f"{'›' if selected else ' '} {number:>3}  ", self.palette.accent
             )
             line.append(f"{count:>7}   ", self.palette.sender)
             line.append(label, "bold" if count else "default")
+            if overview:
+                count_feeds = len(self.prefs.feeds.get(self.folder_id(key), {}))
+                if count_feeds:
+                    line.append(f"   ≡ {count_feeds}", self.palette.accent)
             line.truncate(max(1, self.size.width - 5), overflow="ellipsis")
             if selected:
                 line.stylize(f"bold on {self.palette.selection}")
@@ -778,7 +1002,7 @@ class TeleLog(App):
             else ""
         )
         alias = self.alias(self.current)
-        title = alias or self.current
+        title = alias or str(self.current)
         self.query_one("#bar", Static).update(
             f"{prefix}{title}   /   {self.style_mode.value}   •   {len(rows)}"
         )
@@ -803,7 +1027,12 @@ class TeleLog(App):
                 )
             ):
                 message = replace(message, sender=alias)
-            lines.append(render(message, title, self.style_mode, self.palette))
+            source = title
+            if message.source:
+                source = self.label(message.source)
+                if message.sender != source:
+                    message = replace(message, sender=f"{source} · {message.sender}")
+            lines.append(render(message, source, self.style_mode, self.palette))
         hint = self.chat_hint()
         width = max(4, view.scrollable_content_region.width or self.size.width - 4)
         selected = rows.index(self.post) if self.post in rows else len(rows) - 1
@@ -821,6 +1050,10 @@ class TeleLog(App):
                     "   {reader} читать   {compact} обычный вид   {page_up}/{page_down} прокрутка"
                 )
             )
+        if isinstance(self.current, Feed):
+            hint = ":source исходный чат   " + hint
+            if not rows:
+                hint = "Нет постов · Добавьте источники через :settings или :feed add"
         if rows and rows[selected].attachments:
             hint = self.hint("{preview} вложения  {open} открыть  ") + hint
         if self.boundary and self.style_mode != Mode.json:
@@ -937,6 +1170,15 @@ class TeleLog(App):
             else:
                 self.action_reader()
             return
+        if value == ":source" and isinstance(self.current, Feed) and not self.listing:
+            event.input.value = ""
+            rows = self.posts()
+            if rows:
+                post = self.reading or self.post or rows[-1]
+                self.switch(post.source)
+                self.post = replace(post, source=None)
+                self.redraw_chat()
+            return
         if self.reading is not None and value not in (":preview", ":open", ":download"):
             self.close_reader()
         event.input.value = ""
@@ -948,6 +1190,10 @@ class TeleLog(App):
             if self.listing:
                 event.input.value = value
                 hint.update("Выберите чат через :use или вернитесь через :back")
+                return
+            if isinstance(self.current, Feed):
+                event.input.value = value
+                hint.update("Лента только для чтения")
                 return
             body = value.removeprefix(":")
             if self.remote:
@@ -967,6 +1213,8 @@ class TeleLog(App):
             self.redraw_chat()
             return
         match value.split():
+            case [":feed", *args]:
+                self.feed_command(args)
             case [":settings"]:
                 await self.action_settings()
             case [":preview"]:
@@ -1005,13 +1253,17 @@ class TeleLog(App):
                     self.refresh_chats()
                 else:
                     self.refresh_view()
-            case [":alias", first, *rest] if not self.listing:
+            case [":alias", first, *rest] if not self.listing and not isinstance(
+                self.current, Feed
+            ):
                 self.prefs.aliases[self.chat_key(self.current)] = " ".join(
                     [first, *rest]
                 )
                 self.persist()
                 self.redraw_chat()
-            case [":unalias"] if not self.listing:
+            case [":unalias"] if not self.listing and not isinstance(
+                self.current, Feed
+            ):
                 self.prefs.aliases.pop(self.chat_key(self.current), None)
                 self.persist()
                 self.redraw_chat()

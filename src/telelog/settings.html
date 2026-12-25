@@ -44,11 +44,16 @@ pre.classic{background:#10161e;color:#e6edf3}
 #colors span{flex:1}
 #colors code{font-size:12px;color:var(--dim)}
 input[type=color]{cursor:pointer;padding:1px;width:40px;height:32px}
+nav{flex-wrap:wrap}
+#sources label{padding:9px 20px}
+#sources label[hidden]{display:none}
+#sources{max-height:42vh;overflow:auto}
+#deleteFeed{color:#ff9393}
 </style>
 <main>
 <header><b>&gt;_</b> TeleLog <span>Configure your logging infrastructure.</span></header>
 <h1>Настройки</h1>
-<nav aria-label="Разделы"><button aria-pressed="true">Основные</button><button>Оформление</button><button>Управление</button></nav>
+<nav aria-label="Разделы"><button aria-pressed="true">Основные</button><button>Оформление</button><button>Управление</button><button>Ленты</button></nav>
 <div>
 <section>
 <label><span>Стартовый экран<small>При следующем запуске с --live</small></span>
@@ -75,6 +80,18 @@ input[type=color]{cursor:pointer;padding:1px;width:40px;height:32px}
 <p>Пример — ctrl+n,f4. Оставьте поле пустым, чтобы отключить действие.</p>
 <section id="keys"></section>
 <p><button id="reset">Вернуть стандартные клавиши</button></p>
+</div>
+<div hidden id="feedPanel">
+<p id="folderName"></p>
+<section>
+<label>Лента<select id="feedChoice"></select></label>
+<label>Название<input type="text" id="feedTitle" maxlength="80" placeholder="Главные новости"></label>
+<label><span>Отмечать открытые посты прочитанными<small>При чтении через F9, Enter или раскрытии через F8 Telegram отметит этот пост и все предыдущие в его чате. Прокрутка ленты не меняет счётчики.</small></span><input type="checkbox" id="feedReceipts"></label>
+<label>Поиск источников<input type="search" id="findChat" placeholder="Название чата"></label>
+</section>
+<p id="feedCount"></p>
+<section id="sources"></section>
+<p><button id="deleteFeed">Удалить ленту</button></p>
 </div>
 <footer><output id="status" role="status">Подключение…</output><button id="reload">Загрузить заново</button><button id="save" disabled>Сохранить</button></footer>
 </main>
@@ -117,7 +134,11 @@ el('resetColors').onclick=()=>{
  showColors();changed()
 }
 const tabs=document.querySelectorAll('nav button')
+let feedBase,editingFeeds=false
 tabs.forEach((tab,index)=>tab.onclick=()=>{
+ editingFeeds=index===3
+ if(editingFeeds) loadFeeds()
+ else {el('save').textContent='Сохранить';statusText('')}
  tabs.forEach(b=>b.setAttribute('aria-pressed',b===tab))
  document.querySelectorAll('main>div').forEach((panel,i)=>panel.hidden=i!==index)
 })
@@ -204,10 +225,71 @@ async function request(save){
  }
 }
 function changed(){preview();statusText('Есть несохранённые изменения')}
-document.oninput=changed
+function feedCount(){
+ el('feedCount').textContent='Выбрано чатов · '+el('sources').querySelectorAll(':checked').length
+}
+function selectFeed(){
+ const title=el('feedChoice').value
+ el('feedTitle').value=title
+ el('feedReceipts').checked=feedBase.receipts.includes(title)
+ el('deleteFeed').hidden=!title
+ el('findChat').value=''
+ const selected=new Set(feedBase.feeds[title]||[])
+ el('sources').replaceChildren()
+ for(const [id,name] of Object.entries(feedBase.chats)){
+  const label=document.createElement('label'), input=document.createElement('input')
+  input.type='checkbox'; input.value=id; input.checked=selected.has(id)
+  label.append(name,input)
+  el('sources').append(label)
+ }
+ feedCount()
+}
+async function loadFeeds(save=false,remove=false){
+ const opts={headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'}}
+ const title=el('feedTitle').value.trim()
+ if(save){
+  const old=el('feedChoice').value
+  const feeds=new Map(Object.entries(feedBase.feeds))
+  feeds.delete(old)
+  const receipts=new Set(feedBase.receipts)
+  receipts.delete(old)
+  if(!remove){
+   if(!title||feeds.has(title)) return statusText('Укажите уникальное название ленты',true)
+   if(el("feedReceipts").checked) receipts.add(title)
+   feeds.set(title,Array.from(el('sources').querySelectorAll(':checked'),i=>i.value))
+  }
+  opts.method='PUT'
+  opts.body=JSON.stringify({base:feedBase,feeds:Object.fromEntries(feeds),receipts:[...receipts]})
+ }
+ el('save').textContent='Сохранить ленту'
+ el('save').disabled=el('reload').disabled=el('feedPanel').inert=true
+ try{
+  const response=await fetch('/feeds',opts)
+  if(!response.ok) return statusText(await response.text(),true)
+  feedBase=await response.json()
+  el('folderName').textContent='Папка в TeleLog · '+feedBase.title+' · :folder '+feedBase.index+' · Только чтение'
+  const select=el('feedChoice')
+  select.replaceChildren(new Option('＋ Новая лента',''))
+  for(const name of Object.keys(feedBase.feeds)) select.add(new Option(name,name))
+  if(save&&!remove) select.value=title
+  selectFeed()
+  statusText(save?'Ленты обновлены · '+feedBase.title+' · :folder '+feedBase.index:'Выберите ленту или создайте новую')
+ }catch{statusText('Откройте :settings заново',true)}
+ finally{
+  el('reload').disabled=false
+  el('save').disabled=el('feedPanel').inert=!feedBase
+ }
+}
+el('feedChoice').onchange=selectFeed
+el('deleteFeed').onclick=()=>{if(confirm('Удалить ленту из папки?')) loadFeeds(true,true)}
+el('findChat').oninput=()=>{
+ const term=el('findChat').value.toLowerCase()
+ for(const row of el('sources').children) row.hidden=!row.textContent.toLowerCase().includes(term)
+}
+document.oninput=()=>editingFeeds?feedCount():changed()
 el('reset').onclick=()=>{showKeys(defaults);changed()}
-el('save').onclick=()=>request(true)
-el('reload').onclick=()=>request(false)
+el('save').onclick=()=>editingFeeds?loadFeeds(true):request(true)
+el('reload').onclick=()=>editingFeeds?loadFeeds():request(false)
 request(false)
 </script>
 </html>

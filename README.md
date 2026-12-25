@@ -67,6 +67,23 @@ The setting is stored in `~/.config/telelog/config.json`. Override it for one la
 | `::example` | Send a message starting with a literal colon |
 | `:help` / `:q` | Show help or quit |
 
+## Custom feeds
+
+Select a folder with the arrow keys or open it, press **F12**, and choose **Ленты**. Enter a name, check the source chats and save the feed. The tab requests the current folder's chat names and IDs only when opened. To edit another folder, switch folders in TeleLog and reload the tab. Feed definitions stay in your local configuration.
+
+In the folder list, ≡ indicates the number of feeds. Feeds appear above regular chats with a ≡ marker. Open one with Enter. Posts from the selected chats share a chronological timeline with live updates, history loading, compact view, the reader and attachments. The unread total comes from the source chats. By default, reading a feed leaves those counts alone. To opt in for one feed, select it under **F12 → Ленты**, enable **Отмечать открытые посты прочитанными** and save. Opening a post in the reader (including moving between posts there) or expanding a compact post marks that post and all earlier messages in its source chat as read in Telegram. Browsing the timeline, scrolling and receiving new posts do not send receipts. Sending messages from a feed is disabled.
+
+| Command | Action |
+|---|---|
+| `:feed new Morning News` | Create an empty feed in the current folder |
+| `:feed add Morning News` | Add the currently open chat |
+| `:feed remove Morning News` | Remove the currently open chat |
+| `:feed list` | Show the folder with its feeds at the top |
+| `:feed open Morning News` | Open a feed by name |
+| `:source` | Jump to the selected post in its original chat. Normal read receipts apply there |
+| `:feed read on` / `:feed read off` | Enable or disable read receipts for the open feed |
+| `:feed delete Morning News` | Delete the local feed and keep the original chats |
+
 ## Browser settings
 
 Press **F12** or enter `:settings` to open the local settings page in your default browser. Use the General, Appearance and Keyboard tabs to change startup, unread sorting, themes, formats, compact view, interface elements and key bindings. The preview uses sample messages. Chat aliases remain available through `:alias` and `:unalias` in the terminal.
