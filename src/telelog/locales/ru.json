@@ -1,5 +1,5 @@
 {
-  "help": ":find ТЕКСТ  :set unread_only on|off  :lang ru|en  :feed read on|off  :source  :feed list  :feed new|add|remove|open|delete NAME  :settings  :color post #RRGGBB  :color reset  :download  :preview  :open  :keys  :bind ACTION KEY  :unbind ACTION  :resetkeys  :set brand|hints|prompt|remember|unread_first on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :folder N  :ls  :use <номер или имя>  :more  :mode docker|minimal|spring|json  :q  •  :: для текста с двоеточием",
+  "help": ":reply  :cancel  :find ТЕКСТ  :set unread_only on|off  :lang ru|en  :feed read on|off  :source  :feed list  :feed new|add|remove|open|delete NAME  :settings  :color post #RRGGBB  :color reset  :download  :preview  :open  :keys  :bind ACTION KEY  :unbind ACTION  :resetkeys  :set brand|hints|prompt|remember|unread_first on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :folder N  :ls  :use <номер или имя>  :more  :mode docker|minimal|spring|json  :q  •  :: для текста с двоеточием",
   "all": "Все",
   "work": "Работа",
   "personal": "Личные",
@@ -16,7 +16,7 @@
   "settings_error": "Не удалось записать настройки",
   "server_error": "Не удалось запустить страницу настроек",
   "search": "Поиск по названию или :команда",
-  "chat_hint": "{up}{down} пост  Enter читать  {browse} чаты  {prev_mode}/{next_mode} режим  {next_chat} следующий чат  {prev_folder}/{next_folder} папки  {compact} компактно  {find} поиск  :keys  :q",
+  "chat_hint": "{up}{down} пост  Enter читать  {browse} чаты  {prev_mode}/{next_mode} режим  {next_chat} следующий чат  {prev_folder}/{next_folder} папки  {compact} компактно  {find} поиск  :keys  :q  {reply} ответить",
   "counts_error": "Не удалось обновить счётчики",
   "read_error": "Не удалось подтвердить прочтение",
   "no_more": "Больше сообщений нет",
@@ -36,7 +36,7 @@
   "launch": "Запуск приложения…",
   "transfer_error": "{0} — ошибка ({1})",
   "reader_title": "{0}  /  {1:%H:%M:%S}  /  {2} из {3}",
-  "reader_hint": "{preview} вложения   {up}{down} пост   {page_up}/{page_down} прокрутка   {back} назад",
+  "reader_hint": "{preview} вложения   {up}{down} пост   {page_up}/{page_down} прокрутка   {back} назад  {reply} ответить",
   "json_full": "JSON всегда выводится полностью. {prev_mode}/{next_mode} сменить формат",
   "folders": "Папки",
   "folder_header": "    №    Чатов   Папка\n",
@@ -47,7 +47,7 @@
   "compact_hint": "{up}{down} пост   Enter/{expand} ",
   "collapse": "свернуть",
   "expand": "раскрыть",
-  "compact_end": "   {reader} читать   {compact} обычный вид   {page_up}/{page_down} прокрутка",
+  "compact_end": "   {reader} читать   {compact} обычный вид   {page_up}/{page_down} прокрутка  {reply} ответить",
   "source_hint": ":source исходный чат   ",
   "empty_feed": "Нет постов · Добавьте источники через :settings или :feed add",
   "media_hint": "{preview} вложения  {open} открыть  ",
@@ -189,5 +189,10 @@
   "find_error": "Ошибка поиска ({0}). Enter повторить",
   "find_chat": "Откройте чат или ленту",
   "filter_hint": "  {unread} фильтр",
-  "no_unread": "Нет непрочитанных"
+  "no_unread": "Нет непрочитанных",
+  "web_reply": "Ответить на сообщение",
+  "reply_hint": "↩ Ответ · {0} отмена   {1}: {2}",
+  "open_chat_reply": "Сначала откройте чат",
+  "feed_reply": "Лента только для чтения. Перейдите к посту через :source",
+  "no_reply": "Нет сообщения для ответа"
 }

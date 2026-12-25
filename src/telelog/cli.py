@@ -58,6 +58,7 @@ class TeleLog(App):
     #history { height: 1fr; padding: 1; scrollbar-gutter: stable; }
     #hint { color: #99aebf; padding: 0 1; }
     #command { height: 1; }
+    #reply { height: 1; padding: 0 1; text-wrap: nowrap; text-overflow: ellipsis; }
     #prompt { width: 2; padding-left: 1; color: #929292; }
     Input { width: 1fr; border: none; height: 1; background: #192633; }
     Input:focus { border: none; }
@@ -127,6 +128,7 @@ class TeleLog(App):
             self.prefs.mode if self.prefs.remember else Mode.docker
         )
         self.drafts = {}
+        self.replies = {}
         self.compact = self.prefs.compact and self.prefs.remember
         self.post = None
         self.expanded = False
@@ -355,6 +357,7 @@ class TeleLog(App):
             self.expanded = False
         self.style_mode, self.compact = mode, compact
         self.apply_scheme()
+        self.update_reply()
         self.query_one("#prompt").display = prefs.prompt
         self.query_one("#hint").display = prefs.hints
         field = self.query_one(Input)
@@ -397,6 +400,7 @@ class TeleLog(App):
             yield Messages()
         yield Static(id="transfer", markup=False)
         yield Static(self.chat_hint(), id="hint", markup=False)
+        yield Static(id="reply", markup=False)
         with Horizontal(id="command"):
             yield Static("❯", id="prompt")
             yield CommandInput(placeholder=self.placeholder)
@@ -410,6 +414,7 @@ class TeleLog(App):
 
     def on_mount(self):
         self.query_one("#transfer").display = False
+        self.query_one("#reply").display = False
         self.query_one("#prompt").display = self.prefs.prompt
         self.apply_scheme()
         self.query_one(Input).focus()
@@ -785,6 +790,46 @@ class TeleLog(App):
         else:
             self.notify(self.tr("no_media"))
 
+    def update_reply(self):
+        bar = self.query_one("#reply", Static)
+        target = None if self.listing else self.replies.get(self.current)
+        bar.display = target is not None
+        if target is not None:
+            cancel = (
+                self.key("back") if "back" in self.shortcuts.values() else ":cancel"
+            )
+            snippet = " ".join(target.display_body().split())
+            bar.update(
+                Text(
+                    self.tr("reply_hint", cancel, target.sender, snippet),
+                    self.palette.sender,
+                )
+            )
+        else:
+            bar.update("")
+
+    def action_reply(self):
+        if self.listing or self.current is None:
+            self.notify(self.tr("open_chat_reply"))
+            return
+        if isinstance(self.current, Feed):
+            self.notify(self.tr("feed_reply"))
+            return
+        rows = self.posts()
+        if not rows:
+            self.notify(self.tr("no_reply"))
+            return
+        target = self.reading or self.post or rows[-1]
+        if self.reading is not None:
+            self.close_reader()
+        self.replies[self.current] = target
+        self.update_reply()
+        self.query_one(Input).focus()
+
+    def cancel_reply(self):
+        self.replies.pop(self.current, None)
+        self.update_reply()
+
     def action_reader(self):
         if self.listing:
             return
@@ -829,6 +874,9 @@ class TeleLog(App):
         self.query_one(Input).focus()
         if self.reading is not None:
             self.close_reader()
+            return
+        if not self.listing and self.current in self.replies:
+            self.cancel_reply()
             return
         if self.current is None:
             self.show_list(overview=True)
@@ -956,6 +1004,7 @@ class TeleLog(App):
             field.value = ""
             field.placeholder = "" if self.prefs.prompt else self.tr("search")
         self.listing = "folders" if overview else "chats"
+        self.query_one("#reply").display = False
         _, names = self.folders[self.folder]
         unread = self.remote.unread if self.remote else {}
         self.last_query = self.search_text()
@@ -1050,6 +1099,7 @@ class TeleLog(App):
             field.value = self.drafts.get(self.current, "")
             field.cursor_position = len(field.value)
         self.listing = False
+        self.update_reply()
         status = "LIVE" if self.remote else "DEMO"
         rows = self.posts()
         if self.compact_view:
@@ -1229,6 +1279,14 @@ class TeleLog(App):
             else:
                 self.action_reader()
             return
+        if value == ":reply":
+            event.input.value = ""
+            self.action_reply()
+            return
+        if value == ":cancel" and not self.listing:
+            event.input.value = ""
+            self.cancel_reply()
+            return
         if value == ":source" and isinstance(self.current, Feed) and not self.listing:
             event.input.value = ""
             rows = self.posts()
@@ -1259,18 +1317,30 @@ class TeleLog(App):
                 hint.update(self.tr("read_only"))
                 return
             body = value.removeprefix(":")
+            target = self.replies.get(self.current)
+            reply_id = target.id if target else None
             if self.remote:
                 name = self.current
                 hint.update(self.tr("sending"))
                 try:
-                    sent = await self.remote.send(name, body)
+                    sent = await self.remote.send(name, body, reply_to=reply_id)
                 except (OSError, ValueError, RuntimeError, RPCError) as exc:
                     event.input.value = value
                     hint.update(self.tr("send_error", type(exc).__name__))
                     return
                 self.merge(name, [sent])
             else:
-                self.chats[self.current].append(Message(datetime.now(), "me", body))
+                messages = self.chats[self.current]
+                messages.append(
+                    Message(
+                        datetime.now(),
+                        "me",
+                        body,
+                        id=len(messages) + 1,
+                        reply_to=reply_id,
+                    )
+                )
+            self.replies.pop(self.current, None)
             self.post = None
             self.expanded = False
             self.redraw_chat()

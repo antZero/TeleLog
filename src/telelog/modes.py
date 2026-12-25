@@ -24,12 +24,10 @@ def render(
     sender = message.sender
     body = message.display_body()
     if mode == Mode.json:
-        return Text(
-            json.dumps(
-                {"time": stamp, "chat": chat, "sender": sender, "message": body},
-                ensure_ascii=False,
-            )
-        )
+        data = {"time": stamp, "chat": chat, "sender": sender, "message": body}
+        if message.reply_to is not None:
+            data["reply_to"] = message.reply_to
+        return Text(json.dumps(data, ensure_ascii=False))
     line = Text()
     if mode == Mode.docker:
         line.append(f"{chat}-1".ljust(12), palette.accent)
@@ -40,6 +38,8 @@ def render(
     if mode == Mode.spring:
         line.append(f"1724 --- [main] app.{chat}.", palette.muted)
     line.append(sender, f"bold {palette.accent}" if sender == "me" else palette.sender)
+    if message.reply_to is not None:
+        line.append(f" ↩ #{message.reply_to}", palette.accent)
     line.append(": " + body)
     return line
 

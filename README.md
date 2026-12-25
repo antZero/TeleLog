@@ -67,6 +67,14 @@ The setting is stored in `~/.config/telelog/config.json`. Override it for one la
 | `::example` | Send a message starting with a literal colon |
 | `:help` / `:q` | Show help or quit |
 
+## Replies
+
+Select a post with the arrow keys or open it in the F9 reader. Press **Ctrl+R** or enter `:reply`. The line above the input shows the sender and a preview. Type your reply and press **Enter** to send. Press **Esc** or use `:cancel` to clear the reply target. Esc keeps the text in the input.
+
+Each chat keeps its own draft and reply target for the current session. Moving the selection or receiving a new message does not change the target. If sending fails, the reply stays ready to retry. Replies show a ↩ marker with the original message ID, or a `reply_to` field in JSON mode.
+
+Feeds are read-only. Use `:source` to open the original chat before replying. Telegram chat permissions still apply. Reassign the shortcut under **F12 → Keyboard** or with `:bind reply ctrl+y`.
+
 ## Search and unread chats
 
 Press **Ctrl+F** in a chat or feed, type a query and press **Enter**. You can also use `:find release notes`. Live mode searches Telegram history beyond the loaded messages. A feed searches each source and merges matches from newest to oldest. Demo mode searches local message text.
@@ -75,7 +83,7 @@ Press **Ctrl+F** in a chat or feed, type a query and press **Enter**. You can al
 - **PgUp / PgDn** scroll through the original chat around the match (up to 10 messages on either side). Literal matches are highlighted without regard to case.
 - **Esc** cancels search and returns to the previous position and draft. Searching does not send read receipts.
 
-Press **F11** in a chat list to show only chats and feeds with unread messages. The filter works alongside name search and persists across launches. Toggle it in **F12 → General → Unread only** or with `:set unread_only on` and `:set unread_only off`. If your terminal captures F11, use `:bind unread ctrl+g`. The search shortcut can be changed with `:bind find ctrl+r`.
+Press **F11** in a chat list to show only chats and feeds with unread messages. The filter works alongside name search and persists across launches. Toggle it in **F12 → General → Unread only** or with `:set unread_only on` and `:set unread_only off`. If your terminal captures F11, use `:bind unread ctrl+g`. The search shortcut can be changed with `:bind find ctrl+y`.
 
 ## Custom feeds
 
@@ -116,7 +124,7 @@ Run `:keys` to see the current assignments. Changes take effect immediately and 
 | --- | --- |
 | `:bind next_chat ctrl+n,f11` | Replace F4 with two alternatives, Ctrl+N and F11 |
 | `:bind prev_chat ctrl+b` | Replace Shift+F4 with Ctrl+B |
-| `:bind reader ctrl+r` | Open or close the single-post reader with Ctrl+R |
+| `:bind reader ctrl+y` | Open or close the single-post reader with Ctrl+Y |
 | `:unbind compact` | Remove the shortcut for compact view. The command `:compact` still works |
 | `:resetkeys` | Restore all default shortcuts without changing other settings |
 

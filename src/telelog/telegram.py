@@ -73,6 +73,7 @@ def convert(raw, translate=startup_text):
         getattr(raw, "sender_id", None),
         getattr(raw, "grouped_id", None),
         items,
+        reply_to=getattr(raw, "reply_to_msg_id", None),
     )
 
 
@@ -175,9 +176,10 @@ class Telegram:
             ):
                 raise OSError
 
-    async def send(self, name, body):
+    async def send(self, name, body, *, reply_to=None):
+        options = {"reply_to": reply_to} if reply_to is not None else {}
         raw = await self.client.send_message(
-            self.peers[name], body, parse_mode=None, link_preview=False
+            self.peers[name], body, parse_mode=None, link_preview=False, **options
         )
         return convert(raw, self.translate)
 

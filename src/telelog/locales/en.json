@@ -1,5 +1,5 @@
 {
-  "help": ":find TEXT  :set unread_only on|off  :lang ru|en  :feed read on|off  :source  :feed list  :feed new|add|remove|open|delete NAME  :settings  :color post #RRGGBB  :color reset  :download  :preview  :open  :keys  :bind ACTION KEY  :unbind ACTION  :resetkeys  :set brand|hints|prompt|remember|unread_first on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :folder N  :ls  :use <number or name>  :more  :mode docker|minimal|spring|json  :q  •  :: to start a message with a colon",
+  "help": ":reply  :cancel  :find TEXT  :set unread_only on|off  :lang ru|en  :feed read on|off  :source  :feed list  :feed new|add|remove|open|delete NAME  :settings  :color post #RRGGBB  :color reset  :download  :preview  :open  :keys  :bind ACTION KEY  :unbind ACTION  :resetkeys  :set brand|hints|prompt|remember|unread_first on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :folder N  :ls  :use <number or name>  :more  :mode docker|minimal|spring|json  :q  •  :: to start a message with a colon",
   "all": "All",
   "work": "Work",
   "personal": "Personal",
@@ -16,7 +16,7 @@
   "settings_error": "Could not save settings",
   "server_error": "Could not start the settings page",
   "search": "Search by name or enter a :command",
-  "chat_hint": "{up}{down} post  Enter read  {browse} chats  {prev_mode}/{next_mode} mode  {next_chat} next chat  {prev_folder}/{next_folder} folders  {compact} compact  {find} search  :keys  :q",
+  "chat_hint": "{up}{down} post  Enter read  {browse} chats  {prev_mode}/{next_mode} mode  {next_chat} next chat  {prev_folder}/{next_folder} folders  {compact} compact  {find} search  :keys  :q  {reply} reply",
   "counts_error": "Could not refresh unread counts",
   "read_error": "Could not mark messages as read",
   "no_more": "No older messages",
@@ -36,7 +36,7 @@
   "launch": "Opening application…",
   "transfer_error": "{0} — error ({1})",
   "reader_title": "{0}  /  {1:%H:%M:%S}  /  {2} of {3}",
-  "reader_hint": "{preview} attachments   {up}{down} post   {page_up}/{page_down} scroll   {back} back",
+  "reader_hint": "{preview} attachments   {up}{down} post   {page_up}/{page_down} scroll   {back} back  {reply} reply",
   "json_full": "JSON always shows full posts. {prev_mode}/{next_mode} switch format",
   "folders": "Folders",
   "folder_header": "    #    Chats   Folder\n",
@@ -47,7 +47,7 @@
   "compact_hint": "{up}{down} post   Enter/{expand} ",
   "collapse": "collapse",
   "expand": "expand",
-  "compact_end": "   {reader} read   {compact} full view   {page_up}/{page_down} scroll",
+  "compact_end": "   {reader} read   {compact} full view   {page_up}/{page_down} scroll  {reply} reply",
   "source_hint": ":source original chat   ",
   "empty_feed": "No posts · Add sources with :settings or :feed add",
   "media_hint": "{preview} attachments  {open} open  ",
@@ -189,5 +189,10 @@
   "find_error": "Search failed ({0}). Enter to retry",
   "find_chat": "Open a chat or feed",
   "filter_hint": "  {unread} filter",
-  "no_unread": "No unread chats"
+  "no_unread": "No unread chats",
+  "web_reply": "Reply to message",
+  "reply_hint": "↩ Reply · {0} cancel   {1}: {2}",
+  "open_chat_reply": "Open a chat first",
+  "feed_reply": "Read-only feed. Use :source to open the original post",
+  "no_reply": "No message to reply to"
 }

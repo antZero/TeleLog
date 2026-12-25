@@ -14,6 +14,7 @@ class Message:
     album: int | None = None
     attachments: tuple[Attachment, ...] = ()
     source: str | None = None
+    reply_to: int | None = None
 
     def display_body(self):
         if not self.attachments:
@@ -60,7 +61,7 @@ def demo_chats() -> dict[str, list[Message]]:
     }
     chats = {
         name: [
-            Message(now - timedelta(minutes=len(rows) - i), sender, body)
+            Message(now - timedelta(minutes=len(rows) - i), sender, body, id=i + 1)
             for i, (sender, body) in enumerate(rows)
         ]
         for name, rows in scripts.items()
@@ -70,6 +71,7 @@ def demo_chats() -> dict[str, list[Message]]:
             now,
             "ira",
             "F10 · Демоальбом",
+            id=3,
             attachments=tuple(Attachment(i, "IMG", ".png") for i in (1, 2)),
         )
     )

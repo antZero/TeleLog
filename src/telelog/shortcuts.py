@@ -24,6 +24,7 @@ ACTIONS = {
     "settings": ("settings", "f12"),
     "find": ("find", "ctrl+f"),
     "unread": ("unread", "f11"),
+    "reply": ("reply", "ctrl+r"),
 }
 
 
@@ -55,7 +56,7 @@ def bindings(overrides):
                 raise ValueError(Label("bad_combo", key))
             key = "+".join([*sorted(parts[:-1]), parts[-1]])
             if (
-                name in {"preview", "open", "settings", "find", "unread"}
+                name in {"preview", "open", "settings", "find", "unread", "reply"}
                 and name not in overrides
                 and key in result
             ):
