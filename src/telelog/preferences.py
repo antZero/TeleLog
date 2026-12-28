@@ -27,6 +27,7 @@ class Preferences:
     mode: Mode = Mode.docker
     unread_only: bool = False
     unread_first: bool = False
+    split: bool = False
     compact: bool = False
     colors: dict[str, dict[str, str]] = field(default_factory=dict)
     feed_dedup: dict[str, list[str]] = field(default_factory=dict)
@@ -92,6 +93,7 @@ class Preferences:
                 prefs.hints,
                 prefs.prompt,
                 prefs.remember,
+                prefs.split,
                 prefs.compact,
                 prefs.unread_first,
                 prefs.unread_only,

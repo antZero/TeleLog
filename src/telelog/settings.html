@@ -68,6 +68,7 @@ nav{flex-wrap:wrap}
 <section>
 <label>{{html:web_theme}}<select id="theme"><option>terminal</option><option>mono</option><option>classic</option></select></label>
 <label>{{html:web_mode}}<select id="mode"><option>docker</option><option>minimal</option><option>spring</option><option>json</option><option>k8s</option><option>nginx</option><option>sql</option></select></label>
+<label><span>{{html:web_split}}<small>{{html:web_split_note}}</small></span><input type="checkbox" id="split"></label>
 <label>{{html:web_compact}}<input type="checkbox" id="compact"></label>
 <label>{{html:web_brand}}<input type="checkbox" id="brand"></label>
 <label>{{html:web_hints}}<input type="checkbox" id="hints"></label>
@@ -112,7 +113,7 @@ nav{flex-wrap:wrap}
 const el=id=>document.getElementById(id)
 const token=location.hash.slice(1)
 const names={
- reply:{{js:web_reply}},
+ split:{{js:web_split}},reply:{{js:web_reply}},
  find:{{js:web_find}},unread:{{js:web_unread_only}},
  browse:{{js:web_browse}},back:{{js:web_back}},up:{{js:web_up}},down:{{js:web_down}},page_up:{{js:web_page_up}},
  page_down:{{js:web_page_down}},prev_mode:{{js:web_prev_mode}},next_mode:{{js:web_next_mode}},

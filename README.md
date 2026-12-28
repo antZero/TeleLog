@@ -48,6 +48,14 @@ The `k8s` format prefixes messages with a pod and container name. The `nginx` fo
 uv run telelog --demo --mode spring
 ```
 
+## Two-pane layout
+
+Press **Ctrl+B**, use `:set split on` or enable **F12 → Appearance → Two panes**. The default is a single pane. TeleLog remembers the choice and temporarily hides the sidebar below 90 columns.
+
+- **F1** or **←** with an empty input moves focus to the chat list. Press again to browse folders. The current conversation stays on the right.
+- Type to filter the list, use **↑/↓** or the mouse wheel to move, and press **Enter** or click a row to open it. The dot marks the open chat and the arrow marks the list selection.
+- **Esc** returns to the open conversation and restores its draft. Use **Ctrl+B** or `:set split off` to hide the sidebar. Reassign the toggle under **F12 → Keyboard** or with `:bind split ctrl+y`.
+
 ## Connect your Telegram account
 
 1. Get your own `api_id` and `api_hash` from [Telegram API development tools](https://my.telegram.org/apps).

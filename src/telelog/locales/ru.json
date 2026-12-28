@@ -1,5 +1,5 @@
 {
-  "help": ":logs [debug|info|warning|error|clear]  :debug on|off  :feed dedup on|off  :source N  :reply  :cancel  :find ТЕКСТ  :set unread_only on|off  :lang ru|en  :feed read on|off  :source  :feed list  :feed new|add|remove|open|delete NAME  :settings  :color post #RRGGBB  :color reset  :download  :preview  :open  :keys  :bind ACTION KEY  :unbind ACTION  :resetkeys  :set brand|hints|prompt|remember|unread_first on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :folder N  :ls  :use <номер или имя>  :more  :mode docker|minimal|spring|json|k8s|nginx|sql  :q  •  :: для текста с двоеточием",
+  "help": ":logs [debug|info|warning|error|clear]  :debug on|off  :feed dedup on|off  :source N  :reply  :cancel  :find ТЕКСТ  :set unread_only on|off  :lang ru|en  :feed read on|off  :source  :feed list  :feed new|add|remove|open|delete NAME  :settings  :color post #RRGGBB  :color reset  :download  :preview  :open  :keys  :bind ACTION KEY  :unbind ACTION  :resetkeys  :set split|brand|hints|prompt|remember|unread_first on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :folder N  :ls  :use <номер или имя>  :more  :mode docker|minimal|spring|json|k8s|nginx|sql  :q  •  :: для текста с двоеточием",
   "all": "Все",
   "work": "Работа",
   "personal": "Личные",
@@ -219,5 +219,10 @@
   "log_cleared": "Журнал очищен",
   "log_clear_error": "Не удалось очистить журнал",
   "log_disabled": "Журнал отключён",
-  "log_level": "Уровень журнала {0}"
+  "log_level": "Уровень журнала {0}",
+  "web_split": "Две панели",
+  "web_split_note": "Список слева при ширине от 90 столбцов",
+  "split_empty": "Выберите чат слева и нажмите Enter",
+  "split_narrow": "Две панели включены. Расширьте окно до 90 столбцов.",
+  "split_folders": "Выберите папку слева и нажмите Enter"
 }
