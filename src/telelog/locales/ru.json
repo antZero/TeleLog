@@ -1,5 +1,5 @@
 {
-  "help": ":file [path]  :photo [path]  :edit  :delete  :react [👍|clear]  :logs [debug|info|warning|error|clear]  :debug on|off  :feed dedup on|off  :source N  :reply  :cancel  :find ТЕКСТ  :set unread_only on|off  :lang ru|en  :feed read on|off  :source  :feed list  :feed new|add|remove|open|delete NAME  :settings  :color post #RRGGBB  :color reset  :download  :preview  :open  :keys  :bind ACTION KEY  :unbind ACTION  :resetkeys  :set split|brand|hints|prompt|remember|unread_first on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :folder N  :ls  :use <номер или имя>  :more  :mode docker|minimal|spring|json|k8s|nginx|sql|yaml|template  :template [reset|…]  :q  •  :: для текста с двоеточием",
+  "help": ":hide  :set hide off|blank|logs  :set hide_delay 0-60  :file [path]  :photo [path]  :edit  :delete  :react [👍|clear]  :logs [debug|info|warning|error|clear]  :debug on|off  :feed dedup on|off  :source N  :reply  :cancel  :find ТЕКСТ  :set unread_only on|off  :lang ru|en  :feed read on|off  :source  :feed list  :feed new|add|remove|open|delete NAME  :settings  :color post #RRGGBB  :color reset  :download  :preview  :open  :keys  :bind ACTION KEY  :unbind ACTION  :resetkeys  :set split|brand|hints|prompt|remember|unread_first on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :folder N  :ls  :use <номер или имя>  :more  :mode docker|minimal|spring|json|k8s|nginx|sql|yaml|template  :template [reset|…]  :q  •  :: для текста с двоеточием",
   "all": "Все",
   "work": "Работа",
   "personal": "Личные",
@@ -257,5 +257,14 @@
   "upload_bad_photo": "Выберите фотографию JPEG или PNG. Ctrl+T для отправки файлом.",
   "upload_bad_file": "Выберите доступный непустой файл",
   "upload_changed": "Файл изменился. Нажмите Enter для повторной проверки.",
-  "upload_sent": "Вложение отправлено"
+  "upload_sent": "Вложение отправлено",
+  "web_hide": "Скрыть или показать переписку",
+  "web_hide_mode": "При потере фокуса",
+  "web_hide_note": "Нужна поддержка событий фокуса в терминале. При возврате фокуса переписка появится снова.",
+  "web_hide_off": "Не скрывать",
+  "web_hide_blank": "Пустой экран",
+  "web_hide_logs": "Имитация логов",
+  "web_hide_delay": "Задержка в секундах (0–60)",
+  "hide_usage": "Используйте :set hide off|blank|logs или :set hide_delay 0–60",
+  "hide_saved": "Скрытие · {0} · задержка {1} с"
 }

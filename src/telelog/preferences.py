@@ -5,14 +5,17 @@ from tempfile import NamedTemporaryFile
 
 from .colors import Scheme, legacy_scheme, validate_colors
 from .feeds import validate_feed_options, validate_feeds
-from .i18n import LANGUAGES, translate
+from .i18n import LANGUAGES, Label, translate
 from .modes import DEFAULT_TEMPLATE, Mode, template_parts
+from .privacy import MAX_DELAY, MODES
 from .shortcuts import bindings
 from .startup import Start, legacy_start
 
 
 @dataclass
 class Preferences:
+    hide_mode: str = "off"
+    hide_delay: int = 0
     log_enabled: bool = True
     log_level: str = "INFO"
     log_size_mb: int = 1
@@ -68,6 +71,12 @@ class Preferences:
     @classmethod
     def from_dict(cls, data):
         prefs = cls(**data)
+        if (
+            prefs.hide_mode not in MODES
+            or type(prefs.hide_delay) is not int
+            or not 0 <= prefs.hide_delay <= MAX_DELAY
+        ):
+            raise ValueError(Label("hide_usage"))
         if prefs.language not in LANGUAGES:
             raise ValueError("Unsupported language")
         if (

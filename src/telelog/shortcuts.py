@@ -30,6 +30,7 @@ ACTIONS = {
     "edit": ("edit", "ctrl+g"),
     "delete": ("delete", "ctrl+d"),
     "upload": ("upload", "ctrl+t"),
+    "hide": ("hide", "ctrl+l"),
 }
 
 
@@ -74,6 +75,7 @@ def bindings(overrides):
                     "edit",
                     "delete",
                     "upload",
+                    "hide",
                 }
                 and name not in overrides
                 and key in result

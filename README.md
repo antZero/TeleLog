@@ -70,6 +70,23 @@ Use `:template` to inspect the current template, `:template reset` to restore th
 
 Include `{message}` exactly once. Templates accept up to 512 characters. Use `{{` and `}}` for literal braces. Fields are substituted once, with no code execution or markup interpretation.
 
+## Hiding the terminal
+
+Press **Ctrl+L** to hide the entire TeleLog terminal, including open dialogs. Press it again to return to the same screen. You can also type `:hide`. Reassign the shortcut under **F12 → Keyboard**. If it is unbound, Esc restores a hidden screen.
+
+Configure automatic hiding under **F12 → General** or use the following commands.
+
+| Command | Effect |
+| --- | --- |
+| `:set hide off` | Disable automatic hiding (default). Manual hiding still blanks the terminal. |
+| `:set hide blank` | Clear the terminal when it loses focus. |
+| `:set hide logs` | Show simulated service logs that update every two seconds. These contain no chat or diagnostic data. |
+| `:set hide_delay 3` | Wait three seconds before hiding. Accepts whole seconds from 0 (immediate, default) to 60. |
+
+Returning focus cancels a pending timer or restores an automatically hidden screen. A manual cover stays in place until you toggle it again. While hidden, TeleLog ignores ordinary keyboard, paste and mouse input and skips new read acknowledgments.
+
+Automatic hiding requires a terminal that forwards focus events. Test it with `--demo` in your terminal or multiplexer. This is a visual cover only. It does not lock the session, erase scrollback, or hide separate browser or media player windows.
+
 ## Two-pane layout
 
 Press **Ctrl+B**, use `:set split on` or enable **F12 → Appearance → Two panes**. The default is a single pane. TeleLog remembers the choice and temporarily hides the sidebar below 90 columns.

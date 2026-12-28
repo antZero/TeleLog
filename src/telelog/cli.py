@@ -14,6 +14,7 @@ from typing import Annotated
 import typer
 from rich.text import Text
 from telethon.errors import RPCError
+from textual import events
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal, VerticalScroll
 from textual.screen import ModalScreen
@@ -31,6 +32,7 @@ from .media import Gallery, demo_photo, open_file
 from .model import Message, demo_chats, group_posts
 from .modes import DEFAULT_TEMPLATE, Mode, template_parts
 from .preferences import Preferences
+from .privacy import MAX_DELAY, MODES, Privacy
 from .reactions import EMOJI, ReactionPicker
 from .search import SearchScreen
 from .settings import SettingsServer
@@ -112,6 +114,7 @@ class TeleLog(App):
         prefs: Preferences | None = None,
     ):
         super().__init__()
+        self.privacy = Privacy(self)
         self.demo = isinstance(remote, Demo)
         self.demo_timer = None
         self.prefs = prefs or (DemoPreferences() if self.demo else Preferences())
@@ -459,7 +462,10 @@ class TeleLog(App):
         self.run_worker(self.settings_server.open_browser(url))
 
     def apply_settings(self, prefs, scheme, mode, compact):
+        old = self.prefs
         self.prefs = prefs
+        if (old.hide_mode, old.hide_delay) != (prefs.hide_mode, prefs.hide_delay):
+            self.privacy.configure()
         self.sync_panes()
         journal.configure(prefs, self.demo)
         record("config.applied", theme=scheme.value, mode=mode.value)
@@ -549,7 +555,33 @@ class TeleLog(App):
         else:
             self.reformat_history()
 
+    def _display(self, screen, renderable):
+        # Cover the final terminal output, including modals, toasts and partial redraws.
+        if self.privacy.mode:
+            renderable = self.privacy.frame()
+        super()._display(screen, renderable)
+
+    async def on_event(self, event):
+        if (
+            isinstance(event, (events.InputEvent, events.Paste))
+            and not event.is_forwarded
+        ):
+            if isinstance(event, events.Key) and (
+                self.shortcuts.get(event.key) == "hide"
+                or (
+                    self.privacy.mode
+                    and event.key == "escape"
+                    and "hide" not in self.shortcuts.values()
+                )
+            ):
+                self.privacy.toggle()
+                return
+            if self.privacy.mode:
+                return
+        await super().on_event(event)
+
     def on_mount(self):
+        self.watch(self, "app_focus", self.privacy.configure)
         self.sync_panes()
         journal.configure(self.prefs, self.demo)
         record(
@@ -695,6 +727,8 @@ class TeleLog(App):
         self.acknowledge(post.source, limit)
 
     def acknowledge(self, name=None, limit=None):
+        if self.privacy.mode:
+            return
         if name is None:
             name = self.current
         if (
@@ -741,7 +775,11 @@ class TeleLog(App):
         self.run_worker(send())
 
     def at_end(self):
-        if self.reading is not None or isinstance(self.screen, ModalScreen):
+        if (
+            self.privacy.mode
+            or self.reading is not None
+            or isinstance(self.screen, ModalScreen)
+        ):
             return False
         view = self.query_one(History)
         return view.scroll_y >= view.max_scroll_y and not (
@@ -1843,6 +1881,10 @@ class TeleLog(App):
             event.input.value = ""
             self.change_message(delete=value == ":delete")
             return
+        if value == ":hide":
+            event.input.value = ""
+            self.privacy.toggle()
+            return
         if value == ":reply":
             event.input.value = ""
             self.action_reply()
@@ -1926,6 +1968,25 @@ class TeleLog(App):
             self.redraw_chat()
             return
         match value.split():
+            case [":set", key, arg] if key in ("hide", "hide_delay"):
+                if key == "hide" and arg in MODES:
+                    self.prefs.hide_mode = arg
+                elif (
+                    key == "hide_delay"
+                    and arg.isascii()
+                    and arg.isdecimal()
+                    and len(arg) <= 2
+                    and int(arg) <= MAX_DELAY
+                ):
+                    self.prefs.hide_delay = int(arg)
+                else:
+                    self.notify(self.tr("hide_usage"))
+                    return
+                self.persist()
+                self.privacy.configure()
+                self.notify(
+                    self.tr("hide_saved", self.prefs.hide_mode, self.prefs.hide_delay)
+                )
             case [":demo", *args] if self.demo:
                 self.demo_command(args)
             case [":feed", *args]:
