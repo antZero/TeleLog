@@ -35,7 +35,10 @@ def automatic(rule, d):
 
 
 def build_folders(filters, dialogs, names, self_id):
-    folders = [("Все", list(names.values()))]
+    archived = {
+        d.id for d in dialogs if d.id != self_id and getattr(d, "archived", False)
+    }
+    folders = [("Все", [name for key, name in names.items() if key not in archived])]
     for rule in filters:
         if isinstance(rule, types.DialogFilterDefault):
             continue
@@ -59,7 +62,15 @@ def build_folders(filters, dialogs, names, self_id):
         folders.append(
             (
                 " ".join(title.split()),
-                [names[i] for i in members if i in names and i not in exclude],
+                [
+                    names[i]
+                    for i in members
+                    if i in names and i not in exclude and i not in archived
+                ],
             )
+        )
+    if archived:
+        folders.append(
+            ("Архив", [name for key, name in names.items() if key in archived])
         )
     return folders

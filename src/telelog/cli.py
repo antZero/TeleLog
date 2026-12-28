@@ -1,6 +1,8 @@
 import asyncio
 import logging
 import os
+import shutil
+import subprocess
 import sys
 from bisect import bisect_right
 from dataclasses import replace
@@ -60,6 +62,16 @@ class CommandInput(Input):
             return
         with timed("ui.action", action=name):
             await self.app.run_action(ACTIONS[name][0])
+
+
+class JumpToBottom(Static):
+    DEFAULT_CSS = """
+    JumpToBottom { display: none; height: 1; text-align:center; color:#a4e9ef; background:#193347; }
+    Screen.quiet JumpToBottom {color:#b5aa95; background:#171717;}
+    """
+
+    def on_click(self):
+        self.app.action_bottom()
 
 
 class History(VerticalScroll, can_focus=False):
@@ -173,6 +185,8 @@ class TeleLog(App):
         return self.prefs.tr(key, *args)
 
     def folder_title(self, index):
+        if getattr(self.remote, "archived", None) and index == len(self.folders) - 1:
+            return self.tr("archive")
         if index == 0:
             return self.tr("all")
         if not self.remote and index in (1, 2):
@@ -206,7 +220,13 @@ class TeleLog(App):
 
     def sources(self, feed):
         ids = self.prefs.feeds.get(feed.folder, {}).get(feed.title, [])
-        return [self.chat_by_key[key] for key in ids if key in self.chat_by_key]
+        archived = getattr(self.remote, "archived", set())
+        return [
+            self.chat_by_key[key]
+            for key in ids
+            if key in self.chat_by_key
+            and (self.chat_by_key[key] in archived) == feed.folder.endswith(":archive")
+        ]
 
     def showing(self, name):
         return self.current == name or (
@@ -519,6 +539,7 @@ class TeleLog(App):
             yield Sidebar()
             with History(id="history"):
                 yield Messages()
+        yield JumpToBottom(markup=False)
         yield Static(id="transfer", markup=False)
         yield Static(self.chat_hint(), id="hint", markup=False)
         yield Static(id="reply", markup=False)
@@ -554,6 +575,29 @@ class TeleLog(App):
             self.refresh_sidebar()
         else:
             self.reformat_history()
+
+    def copy_to_clipboard(self, text):
+        # VTE terminals may ignore OSC 52. Use the local desktop clipboard when available.
+        if not self.is_headless and not os.environ.get("SSH_CONNECTION"):
+            for display, command in (
+                ("WAYLAND_DISPLAY", ["wl-copy"]),
+                ("DISPLAY", ["xclip", "-selection", "clipboard"]),
+            ):
+                if os.environ.get(display) and shutil.which(command[0]):
+                    try:
+                        subprocess.run(
+                            command,
+                            input=text.encode(),
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL,
+                            timeout=1,
+                            check=True,
+                        )
+                    except (OSError, subprocess.SubprocessError):
+                        continue
+                    self._clipboard = text
+                    return
+        super().copy_to_clipboard(text)
 
     def _display(self, screen, renderable):
         # Cover the final terminal output, including modals, toasts and partial redraws.
@@ -797,6 +841,7 @@ class TeleLog(App):
         if new < old and new <= 1:
             self.load_history(older=True)
         elif new > old and self.at_end():
+            self.query_one(JumpToBottom).display = False
             self.acknowledge()
 
     def receive(self, name, message):
@@ -826,6 +871,10 @@ class TeleLog(App):
             follow = self.at_end()
             if follow:
                 self.post = None
+            elif not message.mine:
+                jump = self.query_one(JumpToBottom)
+                jump.update(self.tr("jump_new", self.key("bottom")))
+                jump.display = True
             self.redraw_chat(incoming=True, stay=not follow)
             if follow:
                 self.acknowledge()
@@ -991,7 +1040,7 @@ class TeleLog(App):
             partial.replace(path)
         return path
 
-    def action_preview(self):
+    def action_preview(self, *, zoom=False):
         record("attachment.preview")
         items = self.selected_items()
         if not items:
@@ -1008,7 +1057,7 @@ class TeleLog(App):
             if self.reading is None:
                 self.redraw_chat(incoming=True, stay=True)
 
-        self.push_screen(Gallery(items, download, name), restore)
+        self.push_screen(Gallery(items, download, name, zoom=zoom), restore)
 
     def open_item(self, item, *, stream=True, source=None):
         record("attachment.open", kind=item.kind, stream=stream)
@@ -1086,7 +1135,9 @@ class TeleLog(App):
         items = self.selected_items()
         if not items:
             record("attachment.none", level=logging.WARNING)
-        if items:
+        if stream and len(items) > 1 and all(item.kind == "IMG" for item in items):
+            self.action_preview(zoom=True)
+        elif items:
             self.open_item(items[0], stream=stream)
         else:
             self.notify(self.tr("no_media"))
@@ -1442,7 +1493,9 @@ class TeleLog(App):
                 else:
                     view.scroll_to(y=messages.offsets[target], animate=False)
                 self.update_chat_hint(rows, target)
+            self.acknowledge_feed_post(rows[target])
             if self.post is None:
+                self.query_one(JumpToBottom).display = False
                 self.acknowledge()
             return
         if self.listing and self.matches:
@@ -1486,6 +1539,7 @@ class TeleLog(App):
                 self.drafts[self.current] = field.value
             field.value = ""
             field.placeholder = "" if self.prefs.prompt else self.tr("search")
+        self.query_one(JumpToBottom).display = False
         self.listing = "folders" if overview else "chats"
         if reset:
             record("folder.open", view=self.listing, index=self.folder)
@@ -1671,6 +1725,8 @@ class TeleLog(App):
                     else f"{source} · {message.sender}"
                 )
                 message = replace(message, sender=sender)
+            if message.reactions and not self.prefs.show_reactions:
+                message = replace(message, reactions=())
             posts.append((message, source))
         width = max(4, view.scrollable_content_region.width or self.size.width - 4)
         selected = rows.index(self.post) if self.post in rows else len(rows) - 1
@@ -1767,6 +1823,26 @@ class TeleLog(App):
     def action_next(self):
         self.cycle(1)
 
+    def action_scroll_line(self, step):
+        if not self.listing:
+            view = self.query_one(History)
+            view.scroll_relative(y=step, animate=False)
+
+    def action_bottom(self):
+        if self.listing or self.current is None:
+            return
+        self.query_one(JumpToBottom).display = False
+        self.reading = self.post = None
+        self.expanded = False
+        self.redraw_chat()
+        if isinstance(self.current, Feed):
+            rows = self.posts()
+            if rows:
+                self.acknowledge_feed_post(rows[-1])
+        else:
+            self.acknowledge()
+        self.query_one(Input).focus()
+
     def action_up_page(self):
         if self.listing:
             self.move_page(-1)
@@ -1801,6 +1877,7 @@ class TeleLog(App):
         self.query_one(Input).focus()
 
     def switch(self, name):
+        self.query_one(JumpToBottom).display = False
         if isinstance(name, Feed):
             record("feed.open", folder=self.folder, sources=len(self.sources(name)))
         else:
@@ -2036,6 +2113,7 @@ class TeleLog(App):
                 "remember",
                 "unread_first",
                 "unread_only",
+                "show_reactions",
             ) and state in ("on", "off"):
                 setattr(self.prefs, key, state == "on")
                 if key == "remember" and self.prefs.remember:
@@ -2064,6 +2142,12 @@ class TeleLog(App):
                 self.action_compact()
             case [":q"]:
                 self.exit()
+            case [":archive"]:
+                if getattr(self.remote, "archived", None):
+                    self.folder = len(self.folders) - 1
+                    self.show_list()
+                else:
+                    self.notify(self.tr("archive_empty"))
             case [":folders"]:
                 self.show_list(overview=True)
             case [":folder", number] if (

@@ -118,6 +118,20 @@ class Messages(Static):
             return self.height_rows
         return super().get_content_height(container, viewport, width)
 
+    def get_selection(self, selection):
+        if not self.blocks:
+            return super().get_selection(selection)
+        parts = []
+        for start, block in zip(self.offsets, self.blocks):
+            for row, line in enumerate(block.lines):
+                span = selection.get_span(start + row)
+                if span is not None:
+                    left, right = span
+                    parts.append(line.plain[left : None if right < 0 else right])
+            if self.gap and selection.get_span(start + len(block.lines)) is not None:
+                parts.append("")
+        return "\n".join(parts), "\n"
+
     def render_line(self, y):
         if not self.blocks:
             return super().render_line(y)
@@ -131,5 +145,8 @@ class Messages(Static):
         if index == self.selected:
             line = line.copy()
             line.stylize(f"on {self.highlight}")
+        if self.text_selection and (span := self.text_selection.get_span(y)):
+            line = line.copy()
+            line.stylize("reverse", span[0], None if span[1] < 0 else span[1])
         strip = Strip(line.render(self.app.console)).apply_style(style)
-        return strip.adjust_cell_length(self.size.width, style)
+        return strip.apply_offsets(0, y).adjust_cell_length(self.size.width, style)

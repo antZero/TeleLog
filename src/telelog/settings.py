@@ -119,7 +119,9 @@ class SettingsServer:
     def feed_data(self):
         app = self.app
         index = app.selected_folder
-        _, names = app.folders[index]
+        archive = getattr(app.remote, "archived", set())
+        in_archive = bool(archive and index == len(app.folders) - 1)
+        _, names = app.folders[index if in_archive else 0]
         folder = app.folder_id(index)
         feeds = app.prefs.feeds.get(folder, {})
         chats = {app.chat_key(name): app.label(name) for name in names}
@@ -127,13 +129,31 @@ class SettingsServer:
             for key in members:
                 if key not in chats:
                     name = app.chat_by_key.get(key)
-                    chats[key] = app.label(name) if name else self.app.tr("unavailable")
+                    if not name or (name in archive) == in_archive:
+                        chats[key] = (
+                            app.label(name) if name else self.app.tr("unavailable")
+                        )
         return {
             "folder": folder,
             "index": index,
             "title": app.folder_title(index),
             "chats": chats,
-            "feeds": feeds,
+            "groups": [
+                {
+                    "title": app.folder_title(i),
+                    "ids": [
+                        app.chat_key(n) for n in members if app.chat_key(n) in chats
+                    ],
+                }
+                for i, (_, members) in enumerate(app.folders)
+                if i and (not archive or i != len(app.folders) - 1)
+            ]
+            if not in_archive
+            else [],
+            "feeds": {
+                title: [key for key in members if key in chats]
+                for title, members in feeds.items()
+            },
             "dedup": app.prefs.feed_dedup.get(folder, []),
             "receipts": app.prefs.feed_receipts.get(folder, []),
         }
@@ -149,10 +169,23 @@ class SettingsServer:
                 ):
                     raise web.HTTPConflict(text=self.app.tr("folder_changed"))
                 feeds = data["feeds"]
-                if not isinstance(feeds, dict) or any(
+                if not isinstance(feeds, dict):
+                    raise TypeError(self.app.tr("unknown_source"))
+                if any(
                     key not in current["chats"] for ids in feeds.values() for key in ids
                 ):
                     raise ValueError(self.app.tr("unknown_source"))
+                # Keep hidden archived memberships for a future unarchive.
+                for title, ids in feeds.items():
+                    hidden = [
+                        key
+                        for key in self.app.prefs.feeds.get(current["folder"], {}).get(
+                            title, []
+                        )
+                        if key not in current["chats"]
+                    ]
+                    if isinstance(ids, list):
+                        ids.extend(hidden)
                 self.app.save_feeds(
                     current["folder"], feeds, data.get("receipts"), data.get("dedup")
                 )

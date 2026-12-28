@@ -1,4 +1,5 @@
 import asyncio
+from dataclasses import replace
 from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -30,7 +31,7 @@ def test_album():
 
 def test_gallery(monkeypatch):
     launch = AsyncMock()
-    zoom = AsyncMock(side_effect=[11, 0])
+    zoom = AsyncMock(side_effect=[11, 0, 11, 0])
     monkeypatch.setattr("telelog.media.photo_window", zoom)
     monkeypatch.setattr("telelog.cli.open_file", launch)
 
@@ -62,8 +63,10 @@ def test_gallery(monkeypatch):
             assert field.value == "черновик"
             await pilot.press("ctrl+o")
             await app.workers.wait_for_complete()
-            assert launch.await_count == 2
-            assert launch.call_args.args[0].name.endswith("-1-0.png")
+            assert launch.await_count == 1
+            assert isinstance(app.screen, Gallery) and app.screen.index == 1
+            assert zoom.await_count == 4
+            await pilot.press("escape")
         assert not path.exists()
 
     asyncio.run(session())
@@ -114,6 +117,9 @@ def test_transfer_progress(monkeypatch):
         monkeypatch.setattr(app, "download_item", AsyncMock(side_effect=download))
         async with app.run_test() as pilot:
             app.switch("coffee")
+
+            post = app.chats["coffee"][-1]
+            app.chats["coffee"][-1] = replace(post, attachments=post.attachments[:1])
             await pilot.press("ctrl+o", "ctrl+o")
             widget = app.query_one("#transfer", Static)
             assert widget.display and "50%" in widget.content

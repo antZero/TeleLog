@@ -48,6 +48,7 @@ pre.classic{background:#10161e;color:#e6edf3}
 #colors code{font-size:12px;color:var(--dim)}
 input[type=color]{cursor:pointer;padding:1px;width:40px;height:32px}
 nav{flex-wrap:wrap}
+#sources summary{padding:10px 20px;cursor:pointer;color:var(--green)}
 #sources label{padding:9px 20px}
 #sources label[hidden]{display:none}
 #sources{max-height:42vh;overflow:auto}
@@ -79,6 +80,7 @@ nav{flex-wrap:wrap}
 <small>{time} · {clock} · {chat} · {sender} · {id} · {reply} · {reply_to} · {message}</small>
 </label>
 <label><span>{{html:web_split}}<small>{{html:web_split_note}}</small></span><input type="checkbox" id="split"></label>
+<label>{{html:web_show_reactions}}<input type="checkbox" id="show_reactions"></label>
 <label>{{html:web_compact}}<input type="checkbox" id="compact"></label>
 <label>{{html:web_brand}}<input type="checkbox" id="brand"></label>
 <label>{{html:web_hints}}<input type="checkbox" id="hints"></label>
@@ -101,6 +103,7 @@ nav{flex-wrap:wrap}
 <label>{{html:web_name}}<input type="text" id="feedTitle" maxlength="80" placeholder="{{html:web_news}}"></label>
 <label><span>{{html:web_dedup}}<small>{{html:web_dedup_note}}</small></span><input type="checkbox" id="feedDedup"></label>
 <label><span>{{html:web_read}}<small>{{html:web_read_note}}</small></span><input type="checkbox" id="feedReceipts"></label>
+<label>{{html:web_source_view}}<select id="sourceView"><option value="all">{{html:web_all_sources}}</option><option value="groups">{{html:web_group_sources}}</option></select></label>
 <label>{{html:web_search}}<input type="search" id="findChat" placeholder="{{html:web_chat}}"></label>
 </section>
 <p id="feedCount"></p>
@@ -123,7 +126,7 @@ nav{flex-wrap:wrap}
 const el=id=>document.getElementById(id)
 const token=location.hash.slice(1)
 const names={
- hide:{{js:web_hide}},upload:{{js:web_upload}},edit:{{js:web_edit_message}},delete:{{js:web_delete_message}},react:{{js:web_react}},split:{{js:web_split}},reply:{{js:web_reply}},
+ line_up:{{js:web_line_up}},line_down:{{js:web_line_down}},bottom:{{js:web_bottom}},hide:{{js:web_hide}},upload:{{js:web_upload}},edit:{{js:web_edit_message}},delete:{{js:web_delete_message}},react:{{js:web_react}},split:{{js:web_split}},reply:{{js:web_reply}},
  find:{{js:web_find}},unread:{{js:web_unread_only}},
  browse:{{js:web_browse}},back:{{js:web_back}},up:{{js:web_up}},down:{{js:web_down}},page_up:{{js:web_page_up}},
  page_down:{{js:web_page_down}},prev_mode:{{js:web_prev_mode}},next_mode:{{js:web_next_mode}},
@@ -307,8 +310,9 @@ async function request(save){
  }
 }
 function changed(){preview();statusText({{js:web_dirty}})}
+let chosenSources=new Set()
 function feedCount(){
- el('feedCount').textContent={{js:web_selected}}+el('sources').querySelectorAll(':checked').length
+ el('feedCount').textContent={{js:web_selected}}+chosenSources.size
 }
 function selectFeed(){
  const title=el('feedChoice').value
@@ -317,16 +321,45 @@ function selectFeed(){
  el('feedReceipts').checked=feedBase.receipts.includes(title)
  el('deleteFeed').hidden=!title
  el('findChat').value=''
- const selected=new Set(feedBase.feeds[title]||[])
- el('sources').replaceChildren()
- for(const [id,name] of Object.entries(feedBase.chats)){
-  const label=document.createElement('label'), input=document.createElement('input')
-  input.type='checkbox'; input.value=id; input.checked=selected.has(id)
-  label.append(name,input)
-  el('sources').append(label)
+ chosenSources=new Set(feedBase.feeds[title]||[])
+ renderSources()
+}
+function renderSources(){
+ if(!feedBase)return
+ const root=el('sources'), term=el('findChat').value.trim().toLowerCase()
+ root.replaceChildren()
+ function add(parent,ids){
+  for(const id of ids){
+   const name=feedBase.chats[id]
+   if(!name.toLowerCase().includes(term))continue
+   const label=document.createElement('label'), input=document.createElement('input')
+   input.type='checkbox';input.value=id;input.checked=chosenSources.has(id)
+   input.oninput=()=>{
+    if(input.checked)chosenSources.add(id)
+    else chosenSources.delete(id)
+    for(const item of root.querySelectorAll('input'))if(item.value===id)item.checked=input.checked
+   }
+   label.append(name,input)
+   parent.append(label)
+  }
+ }
+ const ids=Object.keys(feedBase.chats)
+ if(el('sourceView').value==='all')add(root,ids)
+ else{
+  const grouped=new Set(feedBase.groups.flatMap(g=>g.ids))
+  const rest={title:{{js:web_ungrouped}},ids:ids.filter(id=>!grouped.has(id))}
+  for(const group of [...feedBase.groups,rest]){
+   const panel=document.createElement('details'),summary=document.createElement('summary')
+   summary.textContent=group.title+' · '+group.ids.length
+   panel.append(summary)
+   add(panel,group.ids)
+   panel.open=!!term||group.title===feedBase.title
+   if(panel.children.length>1)root.append(panel)
+  }
  }
  feedCount()
 }
+el('sourceView').onchange=renderSources
 async function loadFeeds(save=false,remove=false){
  const opts={headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'}}
  const title=el('feedTitle').value.trim()
@@ -342,7 +375,7 @@ async function loadFeeds(save=false,remove=false){
    if(!title||feeds.has(title)) return statusText({{js:web_unique}},true)
    if(el("feedDedup").checked) dedup.add(title)
    if(el("feedReceipts").checked) receipts.add(title)
-   feeds.set(title,Array.from(el('sources').querySelectorAll(':checked'),i=>i.value))
+   feeds.set(title,[...chosenSources])
   }
   opts.method='PUT'
   opts.body=JSON.stringify({base:feedBase,feeds:Object.fromEntries(feeds),receipts:[...receipts],dedup:[...dedup]})
@@ -368,10 +401,7 @@ async function loadFeeds(save=false,remove=false){
 }
 el('feedChoice').onchange=selectFeed
 el('deleteFeed').onclick=()=>{if(confirm({{js:web_confirm}})) loadFeeds(true,true)}
-el('findChat').oninput=()=>{
- const term=el('findChat').value.toLowerCase()
- for(const row of el('sources').children) row.hidden=!row.textContent.toLowerCase().includes(term)
-}
+el('findChat').oninput=renderSources
 document.oninput=()=>editingFeeds?feedCount():changed()
 el('reset').onclick=()=>{showKeys(defaults);changed()}
 el('save').onclick=()=>editingFeeds?loadFeeds(true):request(true)

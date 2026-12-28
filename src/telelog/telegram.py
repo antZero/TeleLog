@@ -103,6 +103,7 @@ class Telegram:
         self.client = client
         self.peers = {"saved": "me"}
         self.names = {}
+        self.archived = set()
         self.unread = {"saved": 0}
         self.read_max = {}
         self.video = None
@@ -124,6 +125,9 @@ class Telegram:
             rule.id for rule in filters.filters if hasattr(rule, "id")
         ]
         self.folders = build_folders(filters.filters, dialogs, self.names, me.id)
+        if len(self.folders) > len(self.folder_ids):
+            self.folder_ids.append("archive")
+            self.archived = set(self.folders[-1][1])
 
     async def history(self, name, offset=0):
         return [

@@ -38,7 +38,12 @@ def test_rules():
     )
     assert build_folders(
         [types.DialogFilterDefault(), rule, shared], dialogs, names, 1
-    )[1:] == [("Новости", ["4", "1", "3", "5"]), ("Общие", ["2"])]
+    ) == [
+        ("Все", ["1", "2", "3", "4", "6"]),
+        ("Новости", ["4", "1", "3"]),
+        ("Общие", ["2"]),
+        ("Архив", ["5"]),
+    ]
 
 
 def test_navigation():

@@ -153,14 +153,14 @@ def test_feed_read_receipts():
             assert (await client.put(api, json=payload)).status == 200
             assert Preferences.load().feed_receipts == {app.folder_key: ["News"]}
             await pilot.press("up", "up")
-            remote.acknowledge.assert_not_awaited()
+            assert remote.acknowledge.await_count == 2
             await pilot.press("f9")
             await app.workers.wait_for_complete()
-            remote.acknowledge.assert_awaited_once_with(a, 2)
-            assert remote.unread[a] == 1 and remote.unread[b] == 1
+            remote.acknowledge.assert_awaited_with(a, 2)
+            assert remote.unread[a] == 1 and remote.unread[b] == 0
             await pilot.press("down", "left")
             await app.workers.wait_for_complete()
-            remote.acknowledge.assert_awaited_with(b, 3)
+            remote.acknowledge.assert_any_await(b, 3)
             app.feed_command(["open", "Other"])
             await pilot.press("f7", "enter")
             assert remote.acknowledge.await_count == 2

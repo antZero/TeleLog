@@ -33,6 +33,7 @@ class Preferences:
     unread_first: bool = False
     split: bool = False
     compact: bool = False
+    show_reactions: bool = True
     colors: dict[str, dict[str, str]] = field(default_factory=dict)
     feed_dedup: dict[str, list[str]] = field(default_factory=dict)
     feed_receipts: dict[str, list[str]] = field(default_factory=dict)
@@ -108,6 +109,7 @@ class Preferences:
                 prefs.remember,
                 prefs.split,
                 prefs.compact,
+                prefs.show_reactions,
                 prefs.unread_first,
                 prefs.unread_only,
             )

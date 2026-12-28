@@ -1,5 +1,5 @@
 {
-  "help": ":hide  :set hide off|blank|logs  :set hide_delay 0-60  :file [path]  :photo [path]  :edit  :delete  :react [👍|clear]  :logs [debug|info|warning|error|clear]  :debug on|off  :feed dedup on|off  :source N  :reply  :cancel  :find ТЕКСТ  :set unread_only on|off  :lang ru|en  :feed read on|off  :source  :feed list  :feed new|add|remove|open|delete NAME  :settings  :color post #RRGGBB  :color reset  :download  :preview  :open  :keys  :bind ACTION KEY  :unbind ACTION  :resetkeys  :set split|brand|hints|prompt|remember|unread_first on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :folder N  :ls  :use <номер или имя>  :more  :mode docker|minimal|spring|json|k8s|nginx|sql|yaml|template  :template [reset|…]  :q  •  :: для текста с двоеточием",
+  "help": ":hide  :set hide off|blank|logs  :set hide_delay 0-60  :file [path]  :photo [path]  :edit  :delete  :react [👍|clear]  :logs [debug|info|warning|error|clear]  :debug on|off  :feed dedup on|off  :source N  :reply  :cancel  :find ТЕКСТ  :set unread_only on|off  :lang ru|en  :feed read on|off  :source  :feed list  :feed new|add|remove|open|delete NAME  :settings  :color post #RRGGBB  :color reset  :download  :preview  :open  :keys  :bind ACTION KEY  :unbind ACTION  :resetkeys  :set show_reactions|split|brand|hints|prompt|remember|unread_first on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :archive  :folder N  :ls  :use <номер или имя>  :more  :mode docker|minimal|spring|json|k8s|nginx|sql|yaml|template  :template [reset|…]  :q  •  :: для текста с двоеточием",
   "all": "Все",
   "work": "Работа",
   "personal": "Личные",
@@ -130,7 +130,7 @@
   "web_name": "Название",
   "web_news": "Главные новости",
   "web_read": "Отмечать открытые посты прочитанными",
-  "web_read_note": "При чтении через F9, Enter или раскрытии через F8 Telegram отметит этот пост и все предыдущие в его чате. Прокрутка ленты не меняет счётчики.",
+  "web_read_note": "Выбор поста стрелками, переход в конец, раскрытие и чтение в F9 отмечают его и все более ранние сообщения источника в Telegram.",
   "web_search": "Поиск источников",
   "web_chat": "Название чата",
   "web_delete": "Удалить ленту",
@@ -266,5 +266,16 @@
   "web_hide_logs": "Имитация логов",
   "web_hide_delay": "Задержка в секундах (0–60)",
   "hide_usage": "Используйте :set hide off|blank|logs или :set hide_delay 0–60",
-  "hide_saved": "Скрытие · {0} · задержка {1} с"
+  "hide_saved": "Скрытие · {0} · задержка {1} с",
+  "web_line_up": "Прокрутить на строку вверх",
+  "web_line_down": "Прокрутить на строку вниз",
+  "web_bottom": "К последнему сообщению",
+  "jump_new": "↓ Новые сообщения · В конец ({0})",
+  "web_show_reactions": "Показывать реакции в чатах и лентах",
+  "archive": "Архив",
+  "archive_empty": "Архив пуст",
+  "web_source_view": "Показывать источники",
+  "web_all_sources": "Все чаты",
+  "web_group_sources": "По папкам",
+  "web_ungrouped": "Без папки"
 }

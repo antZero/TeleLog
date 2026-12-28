@@ -1,5 +1,5 @@
 {
-  "help": ":hide  :set hide off|blank|logs  :set hide_delay 0-60  :file [path]  :photo [path]  :edit  :delete  :react [👍|clear]  :logs [debug|info|warning|error|clear]  :debug on|off  :feed dedup on|off  :source N  :reply  :cancel  :find TEXT  :set unread_only on|off  :lang ru|en  :feed read on|off  :source  :feed list  :feed new|add|remove|open|delete NAME  :settings  :color post #RRGGBB  :color reset  :download  :preview  :open  :keys  :bind ACTION KEY  :unbind ACTION  :resetkeys  :set split|brand|hints|prompt|remember|unread_first on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :folder N  :ls  :use <number or name>  :more  :mode docker|minimal|spring|json|k8s|nginx|sql|yaml|template  :template [reset|…]  :q  •  :: to start a message with a colon",
+  "help": ":hide  :set hide off|blank|logs  :set hide_delay 0-60  :file [path]  :photo [path]  :edit  :delete  :react [👍|clear]  :logs [debug|info|warning|error|clear]  :debug on|off  :feed dedup on|off  :source N  :reply  :cancel  :find TEXT  :set unread_only on|off  :lang ru|en  :feed read on|off  :source  :feed list  :feed new|add|remove|open|delete NAME  :settings  :color post #RRGGBB  :color reset  :download  :preview  :open  :keys  :bind ACTION KEY  :unbind ACTION  :resetkeys  :set show_reactions|split|brand|hints|prompt|remember|unread_first on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :archive  :folder N  :ls  :use <number or name>  :more  :mode docker|minimal|spring|json|k8s|nginx|sql|yaml|template  :template [reset|…]  :q  •  :: to start a message with a colon",
   "all": "All",
   "work": "Work",
   "personal": "Personal",
@@ -130,7 +130,7 @@
   "web_name": "Name",
   "web_news": "Top stories",
   "web_read": "Mark opened posts as read",
-  "web_read_note": "Reading a post with F9 or Enter or expanding it with F8 marks it and earlier messages in its chat as read. Scrolling leaves counts unchanged.",
+  "web_read_note": "Selecting a post with the arrows, jumping to the bottom, expanding or reading it in F9 marks it and earlier messages in its source chat as read in Telegram.",
   "web_search": "Find sources",
   "web_chat": "Chat name",
   "web_delete": "Delete feed",
@@ -266,5 +266,16 @@
   "web_hide_logs": "Simulated logs",
   "web_hide_delay": "Delay in seconds (0–60)",
   "hide_usage": "Use :set hide off|blank|logs or :set hide_delay 0–60",
-  "hide_saved": "Cover · {0} · delay {1}s"
+  "hide_saved": "Cover · {0} · delay {1}s",
+  "web_line_up": "Scroll up one line",
+  "web_line_down": "Scroll down one line",
+  "web_bottom": "Jump to bottom",
+  "jump_new": "↓ New messages · Jump to bottom ({0})",
+  "web_show_reactions": "Show reactions in chats and feeds",
+  "archive": "Archive",
+  "archive_empty": "Archive is empty",
+  "web_source_view": "Source view",
+  "web_all_sources": "All chats",
+  "web_group_sources": "By folder",
+  "web_ungrouped": "Unfiled"
 }

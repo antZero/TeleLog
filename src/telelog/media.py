@@ -92,12 +92,13 @@ class Gallery(ModalScreen):
     Gallery #caption {height: 1; color: #aaaaaa; text-align: center;}
     """
 
-    def __init__(self, items, download, source):
+    def __init__(self, items, download, source, *, zoom=False):
         super().__init__()
         self.source = source
         self.items = items
         self.download = download
         self.index = 0
+        self.auto_zoom = zoom
 
     def compose(self):
         yield Static(id="picture", markup=False)
@@ -107,6 +108,8 @@ class Gallery(ModalScreen):
     def on_mount(self):
         self.app.update_transfer(self.app.transfer)
         self.show_item()
+        if self.auto_zoom:
+            self.run_worker(self.zoom, exclusive=True, group="zoom")
 
     def on_resize(self):
         if self.is_mounted:
@@ -118,7 +121,7 @@ class Gallery(ModalScreen):
         if event.key == "escape" or self.app.shortcuts.get(event.key) == "back":
             self.dismiss()
         elif event.key == "enter" and self.items[self.index].kind == "IMG":
-            self.run_worker(self.zoom(), exclusive=True, group="zoom")
+            self.run_worker(self.zoom, exclusive=True, group="zoom")
         elif event.key in ("left", "right"):
             self.workers.cancel_group(self, "zoom")
             self.index = (self.index + (1 if event.key == "right" else -1)) % len(
@@ -175,7 +178,7 @@ class Gallery(ModalScreen):
                 failure("attachment.preview_failed", exc)
                 panel.update(self.app.tr("image_error"))
 
-        self.run_worker(load(), exclusive=True, group="photo")
+        self.run_worker(load, exclusive=True, group="photo")
 
 
 def demo_photo(path, number):

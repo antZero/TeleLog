@@ -180,9 +180,13 @@ Press **F11** in a chat list to show only chats and feeds with unread messages. 
 
 ## Custom feeds
 
-Select a folder with the arrow keys or open it, press **F12**, and choose **Ленты**. Enter a name, check the source chats and save the feed. The tab requests the current folder's chat names and IDs only when opened. To edit another folder, switch folders in TeleLog and reload the tab. Feed definitions stay in your local configuration.
+Select a folder with the arrow keys or open it, press **F12**, and choose **Ленты**. Enter a name, check the source chats and save the feed. The tab requests eligible chat names, IDs and folder memberships when opened. To edit another folder, switch folders in TeleLog and reload the tab. Feed definitions stay in your local configuration.
 
-In the folder list, ≡ indicates the number of feeds. Feeds appear above regular chats with a ≡ marker. Open one with Enter. Posts from the selected chats share a chronological timeline with live updates, history loading, compact view, the reader and attachments. The unread total comes from the source chats. By default, reading a feed leaves those counts alone. To opt in for one feed, select it under **F12 → Ленты**, enable **Отмечать открытые посты прочитанными** and save. Opening a post in the reader (including moving between posts there) or expanding a compact post marks that post and all earlier messages in its source chat as read in Telegram. Browsing the timeline, scrolling and receiving new posts do not send receipts. Sending messages from a feed is disabled.
+In **F12 → Feeds**, browse sources as a single list or by folder. Search and switch views without losing selections. A chat in multiple folders counts once. The selected folder determines where the feed appears.
+
+Archived Telegram chats appear only in **Archive** (`:archive`) and are excluded from ordinary feeds. Restart TeleLog after archiving or restoring chats in Telegram.
+
+In the folder list, ≡ indicates the number of feeds. Feeds appear above regular chats with a ≡ marker. Open one with Enter. Posts from the selected chats share a chronological timeline with live updates, history loading, compact view, the reader and attachments. The unread total comes from the source chats. By default, reading a feed leaves those counts alone. To opt in for one feed, select it under **F12 → Ленты**, enable **Отмечать открытые посты прочитанными** and save. Selecting a post with ↑ / ↓, jumping to the latest post, opening a post in the reader (including moving between posts there) or expanding a compact post marks that post and all earlier messages in its source chat as read in Telegram. Scrolling and receiving new posts do not send receipts. Sending messages from a feed is disabled.
 
 | Command | Action |
 |---|---|
@@ -283,6 +287,12 @@ Open the destination chat and press **Ctrl+T**. Enter a local path, then press *
 
 ## Photos and attachments
 
+Use **Ctrl+↑ / Ctrl+↓** to scroll one line at a time without collapsing the selected post. When new messages arrive while you are reading older posts, click the notification or press **Ctrl+End** to jump to the latest post.
+
+Drag over message text and press **Ctrl+C** to copy. Local Linux sessions can use `wl-copy` or `xclip`. Otherwise clipboard access depends on terminal support for OSC 52.
+
+Hide reaction counts in the timeline with **F12 → Appearance** or `:set show_reactions off`. Restore them with `:set show_reactions on`.
+
 Select a post with ↑ or ↓. The feed shows short labels such as `[IMG]`, `[IMG×3]`, `[VIDEO]` and `[FILE]` alongside captions. TeleLog groups album items into a single post.
 
 | Key | Action |
@@ -290,7 +300,7 @@ Select a post with ↑ or ↓. The feed shows short labels such as `[IMG]`, `[IM
 | F10 or `:preview` | Open the gallery. Photos use colored Unicode half blocks |
 | Enter in the gallery | Download the original photo and view it in a separate TeleLog window. Use ← / → for album items and Esc to return to the terminal. Requires Tk and a graphical desktop |
 | ← / → | Browse album items |
-| Ctrl+O or `:open` | Stream a video or open the original attachment. In the feed this opens the first item |
+| Ctrl+O or `:open` | Stream a video or open the original attachment. Photo albums open with ← / → navigation. Mixed albums open the first item |
 | Esc | Return to the previous view |
 
 Try the offline gallery with `uv run telelog --demo`, then type `:use coffee` and press F10. If your terminal intercepts F10, use `:preview` or rebind `preview` and `open`.

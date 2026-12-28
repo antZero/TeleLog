@@ -31,6 +31,9 @@ ACTIONS = {
     "delete": ("delete", "ctrl+d"),
     "upload": ("upload", "ctrl+t"),
     "hide": ("hide", "ctrl+l"),
+    "line_up": ("scroll_line(-1)", "ctrl+up"),
+    "line_down": ("scroll_line(1)", "ctrl+down"),
+    "bottom": ("bottom", "ctrl+end"),
 }
 
 
@@ -76,6 +79,9 @@ def bindings(overrides):
                     "delete",
                     "upload",
                     "hide",
+                    "line_up",
+                    "line_down",
+                    "bottom",
                 }
                 and name not in overrides
                 and key in result
