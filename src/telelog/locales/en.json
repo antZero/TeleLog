@@ -1,5 +1,5 @@
 {
-  "help": ":logs [debug|info|warning|error|clear]  :debug on|off  :feed dedup on|off  :source N  :reply  :cancel  :find TEXT  :set unread_only on|off  :lang ru|en  :feed read on|off  :source  :feed list  :feed new|add|remove|open|delete NAME  :settings  :color post #RRGGBB  :color reset  :download  :preview  :open  :keys  :bind ACTION KEY  :unbind ACTION  :resetkeys  :set brand|hints|prompt|remember|unread_first on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :folder N  :ls  :use <number or name>  :more  :mode docker|minimal|spring|json  :q  •  :: to start a message with a colon",
+  "help": ":logs [debug|info|warning|error|clear]  :debug on|off  :feed dedup on|off  :source N  :reply  :cancel  :find TEXT  :set unread_only on|off  :lang ru|en  :feed read on|off  :source  :feed list  :feed new|add|remove|open|delete NAME  :settings  :color post #RRGGBB  :color reset  :download  :preview  :open  :keys  :bind ACTION KEY  :unbind ACTION  :resetkeys  :set brand|hints|prompt|remember|unread_first on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :folder N  :ls  :use <number or name>  :more  :mode docker|minimal|spring|json|k8s|nginx|sql  :q  •  :: to start a message with a colon",
   "all": "All",
   "work": "Work",
   "personal": "Personal",

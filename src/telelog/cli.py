@@ -2,6 +2,7 @@ import asyncio
 import logging
 import os
 import sys
+from bisect import bisect_right
 from dataclasses import replace
 from datetime import datetime
 from getpass import getpass
@@ -454,9 +455,9 @@ class TeleLog(App):
         else:
             field.placeholder = self.placeholder
             if self.reading is not None:
-                self.draw_reader()
+                self.draw_reader(stay=True)
             else:
-                self.redraw_chat(stay=True)
+                self.reformat_history()
 
     def key(self, name):
         return key_label(self.shortcuts, name)
@@ -1099,9 +1100,11 @@ class TeleLog(App):
         if self.prefs.remember:
             self.prefs.compact = self.compact
             self.persist()
-        self.post = None
         self.expanded = False
-        self.redraw_chat()
+        if self.post is None:
+            self.redraw_chat()
+        else:
+            self.reformat_history()
 
     def action_expand(self):
         if self.reading is not None:
@@ -1412,6 +1415,28 @@ class TeleLog(App):
         if widget.content != hint:
             widget.update(hint)
 
+    def reformat_history(self):
+        """Keep the visible post anchored when wrapping or spacing changes."""
+        if self.listing or self.reading is not None:
+            return
+        view = self.query_one(History)
+        messages = self.query_one(Messages)
+        if not messages.rows:
+            self.redraw_chat()
+            return
+        top = int(view.scroll_y)
+        bottom = top >= view.max_scroll_y and self.post is None
+        index = max(0, bisect_right(messages.offsets, top) - 1)
+        offset = top - messages.offsets[index]
+        self.redraw_chat(stay=True)
+        if bottom:
+            self.call_after_refresh(view.scroll_end, animate=False)
+        elif index < len(messages.blocks):
+            y = messages.offsets[index] + min(
+                offset, len(messages.blocks[index].lines) - 1
+            )
+            self.call_after_refresh(view.scroll_to, y=y, animate=False)
+
     def cycle(self, step):
         modes = list(Mode)
         self.set_mode(modes[(modes.index(self.style_mode) + step) % len(modes)])
@@ -1422,7 +1447,7 @@ class TeleLog(App):
         if self.prefs.remember:
             self.prefs.mode = mode
             self.persist()
-        self.redraw_chat()
+        self.reformat_history()
 
     def action_previous(self):
         self.cycle(-1)

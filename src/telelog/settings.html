@@ -67,7 +67,7 @@ nav{flex-wrap:wrap}
 <div hidden>
 <section>
 <label>{{html:web_theme}}<select id="theme"><option>terminal</option><option>mono</option><option>classic</option></select></label>
-<label>{{html:web_mode}}<select id="mode"><option>docker</option><option>minimal</option><option>spring</option><option>json</option></select></label>
+<label>{{html:web_mode}}<select id="mode"><option>docker</option><option>minimal</option><option>spring</option><option>json</option><option>k8s</option><option>nginx</option><option>sql</option></select></label>
 <label>{{html:web_compact}}<input type="checkbox" id="compact"></label>
 <label>{{html:web_brand}}<input type="checkbox" id="brand"></label>
 <label>{{html:web_hints}}<input type="checkbox" id="hints"></label>
@@ -194,10 +194,32 @@ function preview(){
    add(JSON.stringify({time,chat:'backend',sender:'alex',message}),null,bg)
    return
   }
-  if(v.mode==='docker') add('backend-1    | ',accent,bg)
-  add((v.mode==='spring'?time:time.slice(11))+' ',muted,bg)
-  if(v.mode!=='minimal') add('INFO  ',info,bg)
-  if(v.mode==='spring') add('1724 --- [main] app.backend.',muted,bg)
+  if(v.mode==='sql'){
+   add('INSERT INTO logs ',info,bg)
+   add('(ts, chat, sender, reply_to, body) ',muted,bg)
+   add('VALUES ',info,bg)
+   add("('"+time+"', ",muted,bg)
+   add("'backend', ",accent,bg)
+   add("'alex', ",sender,bg)
+   add('NULL, ',muted,bg)
+   add("'"+message.replaceAll("'","''")+"');",null,bg)
+   return
+  }
+  if(v.mode==='k8s'){
+   add('[pod/backend-0/app] ',accent,bg)
+   add(time+' ',muted,bg)
+   add('INFO ',info,bg)
+  }else if(v.mode==='nginx'){
+   add(time.slice(0,19).replaceAll('-','/').replace('T',' ')+' ',muted,bg)
+   add('[info] ',info,bg)
+   add('1#1: *1 ',muted,bg)
+   add('backend ',accent,bg)
+  }else{
+   if(v.mode==='docker') add('backend-1    | ',accent,bg)
+   add((v.mode==='spring'?time:time.slice(11))+' ',muted,bg)
+   if(v.mode!=='minimal') add('INFO  ',info,bg)
+   if(v.mode==='spring') add('1724 --- [main] app.backend.',muted,bg)
+  }
   add('alex',sender,bg); add(': '+message,null,bg)
  }
  row('2026-12-25T12:03:21',{{js:web_build}})

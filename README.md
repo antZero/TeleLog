@@ -40,7 +40,9 @@ Run `uv run python scripts/demo_screenshots.py` to regenerate these SVGs in `doc
 
 </details>
 
-The default format is `docker`. Press **F2** or **F3** to cycle through `docker`, `minimal`, `json`, and `spring`. You can also choose a format at startup.
+The default format is `docker`. Press **F2** or **F3** to cycle through `docker`, `minimal`, `json`, `spring`, `k8s`, `nginx`, and `sql`. Switching formats keeps your draft and reading position. Use `:mode nginx` in a chat, preview formats in **F12 → Appearance**, or choose one at startup.
+
+The `k8s` format prefixes messages with a pod and container name. The `nginx` format resembles an error log with the post ID as the request number. The `sql` format displays INSERT statements for readability only. TeleLog never executes them.
 
 ```bash
 uv run telelog --demo --mode spring
