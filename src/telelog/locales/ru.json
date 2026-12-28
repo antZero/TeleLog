@@ -1,5 +1,5 @@
 {
-  "help": ":edit  :delete  :react [👍|clear]  :logs [debug|info|warning|error|clear]  :debug on|off  :feed dedup on|off  :source N  :reply  :cancel  :find ТЕКСТ  :set unread_only on|off  :lang ru|en  :feed read on|off  :source  :feed list  :feed new|add|remove|open|delete NAME  :settings  :color post #RRGGBB  :color reset  :download  :preview  :open  :keys  :bind ACTION KEY  :unbind ACTION  :resetkeys  :set split|brand|hints|prompt|remember|unread_first on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :folder N  :ls  :use <номер или имя>  :more  :mode docker|minimal|spring|json|k8s|nginx|sql|yaml|template  :template [reset|…]  :q  •  :: для текста с двоеточием",
+  "help": ":file [path]  :photo [path]  :edit  :delete  :react [👍|clear]  :logs [debug|info|warning|error|clear]  :debug on|off  :feed dedup on|off  :source N  :reply  :cancel  :find ТЕКСТ  :set unread_only on|off  :lang ru|en  :feed read on|off  :source  :feed list  :feed new|add|remove|open|delete NAME  :settings  :color post #RRGGBB  :color reset  :download  :preview  :open  :keys  :bind ACTION KEY  :unbind ACTION  :resetkeys  :set split|brand|hints|prompt|remember|unread_first on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :folder N  :ls  :use <номер или имя>  :more  :mode docker|minimal|spring|json|k8s|nginx|sql|yaml|template  :template [reset|…]  :q  •  :: для текста с двоеточием",
   "all": "Все",
   "work": "Работа",
   "personal": "Личные",
@@ -245,5 +245,17 @@
   "change_choose": "Выберите своё сообщение в чате. Альбомы пока не поддерживаются.",
   "change_source": "Для изменения сообщения откройте исходный чат через :source",
   "deleted": "Сообщение удалено",
-  "edited": "Сообщение изменено"
+  "edited": "Сообщение изменено",
+  "web_upload": "Отправить вложение",
+  "upload_to": "Получатель · {0}",
+  "upload_path": "Путь к файлу",
+  "upload_caption": "Подпись (необязательно)",
+  "upload_photo": "Фото",
+  "upload_file": "Файл",
+  "upload_keys": "Enter проверить путь · Ctrl+T файл/фото · Esc отмена",
+  "upload_confirm": "Ctrl+S отправить · Ctrl+T файл/фото · Esc отмена",
+  "upload_bad_photo": "Выберите фотографию JPEG или PNG. Ctrl+T для отправки файлом.",
+  "upload_bad_file": "Выберите доступный непустой файл",
+  "upload_changed": "Файл изменился. Нажмите Enter для повторной проверки.",
+  "upload_sent": "Вложение отправлено"
 }

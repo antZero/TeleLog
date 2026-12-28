@@ -217,6 +217,18 @@ class Telegram:
         )
         return convert(raw, self.translate)
 
+    async def upload(self, name, path, *, photo, caption, reply_to, progress):
+        raw = await self.client.send_file(
+            self.peers[name],
+            path,
+            force_document=not photo,
+            caption=caption,
+            parse_mode=None,
+            reply_to=reply_to,
+            progress_callback=progress,
+        )
+        return convert(raw, self.translate)
+
     async def change_message(self, name, target, body):
         peer = self.peers[name]
         raw = await self.client.get_messages(peer, ids=target.id)

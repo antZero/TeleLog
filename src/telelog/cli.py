@@ -38,6 +38,7 @@ from .shortcuts import ACTIONS, bindings, key_label
 from .sidebar import Sidebar
 from .startup import Start
 from .telegram import Telegram, UnsupportedReactions, client_for_user
+from .upload import UploadDialog
 
 try:
     VERSION = version("telelog")
@@ -612,6 +613,8 @@ class TeleLog(App):
         await self.settings_server.close()
         if self.demo:
             await self.remote.stop_video()
+            if self.remote.upload_dir:
+                self.remote.upload_dir.cleanup()
         if self.media_temp:
             self.media_temp.cleanup()
         if self.remote and hasattr(self, "listener"):
@@ -1141,6 +1144,31 @@ class TeleLog(App):
             self.push_screen(ReactionPicker(self.label(name), target), restore)
         else:
             submit(emoji)
+
+    def action_upload(self, path="", photo=False):
+        if self.listing or self.current is None or self.remote is None:
+            self.notify(self.tr("choose_chat"))
+            return
+        if isinstance(self.current, Feed):
+            self.notify(self.tr("change_source"))
+            return
+        name = self.current
+
+        def restore(sent):
+            self.sync_panes()
+            if sent is None:
+                self.refresh_messages()
+                return
+            self.merge(name, [sent])
+            self.replies.pop(name, None)
+            self.reading = self.post = None
+            self.expanded = False
+            self.redraw_chat()
+            self.notify(self.tr("upload_sent"))
+
+        self.push_screen(
+            UploadDialog(name, self.replies.get(name), path, photo), restore
+        )
 
     def action_edit(self):
         self.change_message(delete=False)
@@ -1805,6 +1833,11 @@ class TeleLog(App):
                 self.action_react("" if arg == "clear" else arg)
             else:
                 self.notify(self.tr("reaction_invalid"))
+            return
+        if value.split(maxsplit=1)[:1] in ([":file"], [":photo"]):
+            event.input.value = ""
+            command, *args = value.split(maxsplit=1)
+            self.action_upload(args[0] if args else "", photo=command == ":photo")
             return
         if value in (":edit", ":delete"):
             event.input.value = ""

@@ -29,6 +29,7 @@ ACTIONS = {
     "react": ("react", "ctrl+e"),
     "edit": ("edit", "ctrl+g"),
     "delete": ("delete", "ctrl+d"),
+    "upload": ("upload", "ctrl+t"),
 }
 
 
@@ -72,6 +73,7 @@ def bindings(overrides):
                     "react",
                     "edit",
                     "delete",
+                    "upload",
                 }
                 and name not in overrides
                 and key in result

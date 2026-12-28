@@ -250,6 +250,20 @@ Type `:theme` to see the active theme. Change it from any chat or list.
 
 TeleLog remembers your choice in `~/.config/telelog/config.json`. For a one-time override, run `uv run telelog --live --theme mono`. Themes work independently of message formats and compact reading.
 
+## Sending files and photos
+
+Open the destination chat and press **Ctrl+T**. Enter a local path, then press **Enter** to review the file. You can also start with a path, including spaces.
+
+```text
+:file ~/Documents/Release notes.pdf
+:photo ~/Pictures/sunset.jpg
+```
+
+- **Ctrl+T** inside the dialog switches between a file and a photo. JPEG and PNG can be sent as photos. Choose file mode to keep the original bytes.
+- Check the recipient, path and size. Add an optional caption and press **Ctrl+S** to send one attachment. **Esc** cancels before upload. Enter alone never sends.
+- To reply with a file, press **Ctrl+R** on the original message first. The caption is separate from your draft. In a feed, open the source chat with `:source` first.
+- Demo mode copies attachments into temporary local storage until exit. Nothing is sent to Telegram. Reassign the opening shortcut under **F12 → Keyboard**.
+
 ## Photos and attachments
 
 Select a post with ↑ or ↓. The feed shows short labels such as `[IMG]`, `[IMG×3]`, `[VIDEO]` and `[FILE]` alongside captions. TeleLog groups album items into a single post.

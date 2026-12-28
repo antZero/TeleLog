@@ -2,14 +2,17 @@
 
 import asyncio
 import secrets
+import shutil
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from importlib.resources import files
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from aiohttp import web
 
 from .diagnostics import record
-from .media import demo_photo
+from .media import FORMATS, demo_photo
 from .model import Attachment, Message
 from .preferences import Preferences
 from .streaming import play
@@ -56,6 +59,8 @@ class Demo:
         self.records = {}
         self.unread = {}
         self.read_max = {}
+        self.upload_dir = None
+        self.uploads = {}
         self.video = None
         self.sequence = 0
         self._seed()
@@ -320,6 +325,25 @@ class Demo:
             text,
         )
 
+    async def upload(self, name, path, *, photo, caption, reply_to, progress):
+        if self.upload_dir is None:
+            self.upload_dir = TemporaryDirectory(prefix="telelog-demo-")
+        snapshot = Path(self.upload_dir.name) / secrets.token_hex(16)
+        await asyncio.to_thread(shutil.copyfile, path, snapshot)
+        size = snapshot.stat().st_size
+        progress(size, size)
+        row = self.append(name, "me", caption, reply_to)
+        suffix = path.suffix.lower()
+        if suffix == ".jpeg":
+            suffix = ".jpg"
+        if suffix not in {ext for _, ext in FORMATS.values()}:
+            suffix = ""
+        item = Attachment(row.id, "IMG" if photo else "FILE", suffix)
+        row = replace(row, attachments=(item,))
+        self.records[name][-1] = row
+        self.uploads[name, row.id] = snapshot
+        return row
+
     async def change_message(self, name, target, body):
         rows = self.records[name]
         index = rows.index(target)
@@ -327,6 +351,8 @@ class Demo:
             raise ValueError
         if body is None:
             rows.pop(index)
+            if snapshot := self.uploads.pop((name, target.id), None):
+                snapshot.unlink(missing_ok=True)
         else:
             rows[index] = replace(rows[index], body=body)
 
@@ -345,7 +371,9 @@ class Demo:
             update(name, self.read_max[name], self.unread[name])
 
     async def download(self, name, item, path, preview, progress=None):
-        if item.kind == "IMG":
+        if snapshot := self.uploads.get((name, item.message_id)):
+            await asyncio.to_thread(shutil.copyfile, snapshot, path)
+        elif item.kind == "IMG":
             await asyncio.to_thread(demo_photo, path, 1 + item.message_id % 2)
         elif item.kind in ("VIDEO", "AUDIO"):
             asset = "demo.webm" if item.kind == "VIDEO" else "demo.ogg"
