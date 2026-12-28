@@ -6,7 +6,7 @@ from tempfile import NamedTemporaryFile
 from .colors import Scheme, legacy_scheme, validate_colors
 from .feeds import validate_feed_options, validate_feeds
 from .i18n import LANGUAGES, translate
-from .modes import Mode
+from .modes import DEFAULT_TEMPLATE, Mode, template_parts
 from .shortcuts import bindings
 from .startup import Start, legacy_start
 
@@ -25,6 +25,7 @@ class Preferences:
     prompt: bool = True
     remember: bool = True
     mode: Mode = Mode.docker
+    template: str = DEFAULT_TEMPLATE
     unread_only: bool = False
     unread_first: bool = False
     split: bool = False
@@ -85,6 +86,9 @@ class Preferences:
         validate_colors(prefs.colors)
         bindings(prefs.shortcuts)
         prefs.mode = Mode(prefs.mode)
+        if not isinstance(prefs.template, str):
+            raise TypeError
+        template_parts(prefs.template)
         if any(
             type(v) is not bool
             for v in (

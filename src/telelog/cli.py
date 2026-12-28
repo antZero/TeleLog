@@ -27,7 +27,7 @@ from .history import Messages
 from .i18n import LANGUAGES, error_text, startup_text
 from .media import Gallery, demo_photo, open_file
 from .model import Message, demo_chats, group_posts
-from .modes import Mode
+from .modes import DEFAULT_TEMPLATE, Mode, template_parts
 from .preferences import Preferences
 from .search import SearchScreen
 from .settings import SettingsServer
@@ -1156,7 +1156,7 @@ class TeleLog(App):
     def compact_view(self):
         return (
             self.compact
-            and self.style_mode != Mode.json
+            and not self.style_mode.structured
             and (not self.listing or self.split)
         )
 
@@ -1165,8 +1165,10 @@ class TeleLog(App):
             self.close_reader()
         if self.listing:
             return
-        if self.style_mode == Mode.json:
-            self.query_one("#hint", Static).update(self.hint(self.tr("json_full")))
+        if self.style_mode.structured:
+            self.query_one("#hint", Static).update(
+                self.hint(self.tr("structured_full", self.style_mode.value.upper()))
+            )
             return
         self.compact = not self.compact
         if self.prefs.remember:
@@ -1480,7 +1482,7 @@ class TeleLog(App):
         width = max(4, view.scrollable_content_region.width or self.size.width - 4)
         selected = rows.index(self.post) if self.post in rows else len(rows) - 1
         divider = {}
-        if self.boundary and self.style_mode != Mode.json:
+        if self.boundary and not self.style_mode.structured:
             last, count = self.boundary
             for i, message in enumerate(rows):
                 if message.id > last and message.sender != "me":
@@ -1497,6 +1499,7 @@ class TeleLog(App):
             selected if self.compact_view or self.post is not None else None,
             self.expanded,
             divider,
+            self.prefs.template,
         )
         if rows and self.post is not None and not incoming and not stay:
             self.call_after_refresh(
@@ -1892,6 +1895,29 @@ class TeleLog(App):
                 self.switch(list(self.chats)[int(number)])
             case [":use", name] if name in self.chats:
                 self.switch(name)
+            case [":template", *args]:
+                pattern = value[len(":template") :].strip()
+                if not args:
+                    hint.update(Text(self.prefs.template))
+                    return
+                if pattern == "reset":
+                    pattern = DEFAULT_TEMPLATE
+                try:
+                    template_parts(pattern)
+                    prefs = replace(self.prefs, template=pattern)
+                    if prefs.remember:
+                        prefs.mode = Mode.template
+                    prefs.save()
+                except ValueError as exc:
+                    event.input.value = value
+                    hint.update(error_text(exc, self.tr))
+                    return
+                except OSError:
+                    hint.update(self.tr("settings_error"))
+                    return
+                self.prefs = prefs
+                self.style_mode = Mode.template
+                self.reformat_history()
             case [":mode", name] if name in Mode:
                 self.set_mode(Mode(name))
             case [":help"]:

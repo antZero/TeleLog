@@ -14,7 +14,7 @@ header b{background:var(--green);color:#0c2119;border-radius:9px;padding:7px}
 header span{font:14px system-ui;color:var(--dim)}
 h1{font-size:28px;margin:36px 0 12px}
 nav{border-bottom:1px solid var(--edge);margin-bottom:22px;gap:4px}
-button,input,select{font:inherit;border:1px solid var(--edge);border-radius:7px;color:inherit;background:#212830;padding:8px 14px}
+button,input,select,textarea{font:inherit;border:1px solid var(--edge);border-radius:7px;color:inherit;background:#212830;padding:8px 14px}
 button,select,input[type=checkbox]{cursor:pointer}
 button:hover,select:hover{border-color:#85919e}
 nav button{color:var(--dim);background:none;border:0;border-bottom:2px solid transparent;border-radius:0}
@@ -28,7 +28,10 @@ input:checked{background:#26835e}
 input[type=checkbox]:before{display:block;content:"";border-radius:100%;background:white;width:15px;height:15px}
 input:checked:before{transform:translateX(17px)}
 input[type=text],select{width:188px;max-width:48%;background:#0d1117}
-input[type=text]{font:14px monospace}
+input[type=text],textarea{font:14px monospace}
+#templateRow{display:block}
+#templateRow[hidden]{display:none}
+textarea{box-sizing:border-box;width:100%;margin:10px 0;resize:vertical;background:#0d1117}
 footer{position:sticky;bottom:0;padding:20px 0;background:#0d1117;flex-wrap:wrap}
 output{flex:1;font-size:14px;color:var(--green)}
 output.error{color:#ff9393}
@@ -67,7 +70,11 @@ nav{flex-wrap:wrap}
 <div hidden>
 <section>
 <label>{{html:web_theme}}<select id="theme"><option>terminal</option><option>mono</option><option>classic</option></select></label>
-<label>{{html:web_mode}}<select id="mode"><option>docker</option><option>minimal</option><option>spring</option><option>json</option><option>k8s</option><option>nginx</option><option>sql</option></select></label>
+<label>{{html:web_mode}}<select id="mode"><option>docker</option><option>minimal</option><option>spring</option><option>json</option><option>k8s</option><option>nginx</option><option>sql</option><option>yaml</option><option>template</option></select></label>
+<label hidden id="templateRow">{{html:web_template}}
+<textarea id="template" maxlength="512" rows="3" spellcheck="false"></textarea>
+<small>{time} · {clock} · {chat} · {sender} · {id} · {reply} · {reply_to} · {message}</small>
+</label>
 <label><span>{{html:web_split}}<small>{{html:web_split_note}}</small></span><input type="checkbox" id="split"></label>
 <label>{{html:web_compact}}<input type="checkbox" id="compact"></label>
 <label>{{html:web_brand}}<input type="checkbox" id="brand"></label>
@@ -181,7 +188,9 @@ function read(){
 function preview(){
  const v=read(), box=el('preview')
  box.className=v.theme; box.replaceChildren()
- el('compact').disabled=v.mode==='json'
+ const structured=['json','yaml'].includes(v.mode)
+ el('compact').disabled=structured
+ el('templateRow').hidden=v.mode!=='template'
  const {accent,sender,info,muted,post,selection}=palette()
  function add(text,color,background){
   const part=document.createElement('span')
@@ -190,7 +199,29 @@ function preview(){
   box.append(part)
  }
  add((v.brand?'TeleLog  /  LIVE  •  ':'')+'backend  /  '+v.mode+'  •  2\n\n',accent)
+ let id=0
  function row(time,message,bg){
+  id++
+  if(v.mode==='yaml'){
+   for(const [key,value] of Object.entries({time,chat:'backend',sender:'alex',message})){
+    add((key==='time'?'- ':'\n  ')+key+': ',accent,bg)
+    add(JSON.stringify(value),key==='sender'?sender:null,bg)
+   }
+   return
+  }
+  if(v.mode==='template'){
+   const fields={time,clock:time.slice(11,19),chat:'backend',sender:'alex',id,reply:'',reply_to:'',message}
+   const styles={time:muted,clock:muted,chat:accent,sender,id:info}
+   const parts=[...v.template.matchAll(/{{|}}|{(time|clock|chat|sender|id|reply|reply_to|message)}|[^{}]+/g)]
+   if(parts.map(m=>m[0]).join('')!==v.template||parts.filter(m=>m[1]==='message').length!==1){
+    add({{js:web_bad_template}},sender,bg)
+    return
+   }
+   for(const [token,key] of parts){
+    add(key?fields[key]:['{{','}}'].includes(token)?token[0]:token,styles[key],bg)
+   }
+   return
+  }
   if(v.mode==='json'){
    add(JSON.stringify({time,chat:'backend',sender:'alex',message}),null,bg)
    return
@@ -225,7 +256,7 @@ function preview(){
  }
  row('2026-12-25T12:03:21',{{js:web_build}})
  add('\n\n')
- row('2026-12-25T12:04:18',{{js:web_passed}}+(v.compact&&v.mode!=='json'?' …':{{js:web_ready}}),post)
+ row('2026-12-25T12:04:18',{{js:web_passed}}+(v.compact&&!structured?' …':{{js:web_ready}}),post)
  add('\n\n'); add('›   1     3   backend',accent,selection)
  if(v.hints) add('\n\n'+v.shortcuts.browse.toUpperCase()+{{js:web_chats_hint}}+v.shortcuts.compact.toUpperCase()+{{js:web_compact_hint}},'#929292')
  add('\n'+(v.prompt?'❯':{{js:web_message}}),'#929292')

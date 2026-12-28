@@ -5,7 +5,7 @@ from rich.text import Text
 from textual.strip import Strip
 from textual.widgets import Static
 
-from .modes import preview, render
+from .modes import Mode, preview, render
 
 
 @dataclass
@@ -42,8 +42,19 @@ class Messages(Static):
         return separator.join(block.text for block in self.blocks)
 
     def show_posts(
-        self, rows, posts, width, mode, palette, compact, selected, expanded, divider
+        self,
+        rows,
+        posts,
+        width,
+        mode,
+        palette,
+        compact,
+        selected,
+        expanded,
+        divider,
+        template,
     ):
+        pattern = template if mode == Mode.template else None
         cache = {}
         blocks = []
         offsets = []
@@ -51,10 +62,10 @@ class Messages(Static):
         for index, (message, source) in enumerate(posts):
             short = compact and not (index == selected and expanded)
             prefix = divider.get(index)
-            key = (message, source, width, mode, palette, short, prefix)
+            key = (message, source, width, mode, palette, short, prefix, pattern)
             block = self.cache.get(key)
             if block is None:
-                text = render(message, source, mode, palette)
+                text = render(message, source, mode, palette, template)
                 if short:
                     text = preview(text, width, palette)
                 if prefix:

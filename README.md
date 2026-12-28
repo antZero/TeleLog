@@ -40,13 +40,35 @@ Run `uv run python scripts/demo_screenshots.py` to regenerate these SVGs in `doc
 
 </details>
 
-The default format is `docker`. Press **F2** or **F3** to cycle through `docker`, `minimal`, `json`, `spring`, `k8s`, `nginx`, and `sql`. Switching formats keeps your draft and reading position. Use `:mode nginx` in a chat, preview formats in **F12 → Appearance**, or choose one at startup.
+The default format is `docker`. Press **F2** or **F3** to cycle through `docker`, `minimal`, `json`, `spring`, `k8s`, `nginx`, `sql`, `yaml`, and `template`. Switching formats keeps your draft and reading position. Use `:mode nginx` in a chat, preview formats in **F12 → Appearance**, or choose one at startup.
 
 The `k8s` format prefixes messages with a pod and container name. The `nginx` format resembles an error log with the post ID as the request number. The `sql` format displays INSERT statements for readability only. TeleLog never executes them.
 
 ```bash
 uv run telelog --demo --mode spring
 ```
+
+### YAML and custom templates
+
+Use `:mode yaml` or start with `--mode yaml` to display a YAML sequence. Each post includes `time`, `chat`, `sender`, `message` and an optional `reply_to`. Quoted strings preserve line breaks and values such as “true”. YAML and JSON always display full posts.
+
+Select **F12 → Appearance → Message format → template** for a multi-line editor and a live preview. Save to apply. To save and activate a single-line template from the terminal, enter for example
+
+```text
+:template [{clock}] {chat} | {sender}{reply}: {message}
+```
+
+Use `:template` to inspect the current template, `:template reset` to restore the default and `:mode template` to return to your saved layout. Demo and live settings each store one template.
+
+| Field | Value |
+| --- | --- |
+| `{time}` / `{clock}` | ISO timestamp / HH:MM:SS |
+| `{chat}` / `{sender}` | Displayed chat or feed source / sender |
+| `{id}` / `{reply_to}` | Message ID / original message ID if replying |
+| `{reply}` | A reply marker with the original ID, otherwise empty |
+| `{message}` | Message body including attachment labels |
+
+Include `{message}` exactly once. Templates accept up to 512 characters. Use `{{` and `}}` for literal braces. Fields are substituted once, with no code execution or markup interpretation.
 
 ## Two-pane layout
 

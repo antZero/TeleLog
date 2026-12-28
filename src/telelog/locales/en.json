@@ -1,5 +1,5 @@
 {
-  "help": ":logs [debug|info|warning|error|clear]  :debug on|off  :feed dedup on|off  :source N  :reply  :cancel  :find TEXT  :set unread_only on|off  :lang ru|en  :feed read on|off  :source  :feed list  :feed new|add|remove|open|delete NAME  :settings  :color post #RRGGBB  :color reset  :download  :preview  :open  :keys  :bind ACTION KEY  :unbind ACTION  :resetkeys  :set split|brand|hints|prompt|remember|unread_first on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :folder N  :ls  :use <number or name>  :more  :mode docker|minimal|spring|json|k8s|nginx|sql  :q  •  :: to start a message with a colon",
+  "help": ":logs [debug|info|warning|error|clear]  :debug on|off  :feed dedup on|off  :source N  :reply  :cancel  :find TEXT  :set unread_only on|off  :lang ru|en  :feed read on|off  :source  :feed list  :feed new|add|remove|open|delete NAME  :settings  :color post #RRGGBB  :color reset  :download  :preview  :open  :keys  :bind ACTION KEY  :unbind ACTION  :resetkeys  :set split|brand|hints|prompt|remember|unread_first on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :folder N  :ls  :use <number or name>  :more  :mode docker|minimal|spring|json|k8s|nginx|sql|yaml|template  :template [reset|…]  :q  •  :: to start a message with a colon",
   "all": "All",
   "work": "Work",
   "personal": "Personal",
@@ -37,7 +37,6 @@
   "transfer_error": "{0} — error ({1})",
   "reader_title": "{0}  /  {1:%H:%M:%S}  /  {2} of {3}",
   "reader_hint": "{preview} attachments   {up}{down} post   {page_up}/{page_down} scroll   {back} back  {reply} reply",
-  "json_full": "JSON always shows full posts. {prev_mode}/{next_mode} switch format",
   "folders": "Folders",
   "folder_header": "    #    Chats   Folder\n",
   "chat_header": "    #   Unread   Chat\n",
@@ -224,5 +223,8 @@
   "web_split_note": "Show the list on the left at 90 columns or wider",
   "split_empty": "Select a chat on the left and press Enter",
   "split_narrow": "Two panes enabled. Widen the terminal to 90 columns.",
-  "split_folders": "Select a folder on the left and press Enter"
+  "split_folders": "Select a folder on the left and press Enter",
+  "structured_full": "{0} always shows full posts. {{prev_mode}}/{{next_mode}} switch format",
+  "web_template": "Message template",
+  "web_bad_template": "Include {message} exactly once. Use only the listed fields and up to 512 characters."
 }
