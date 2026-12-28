@@ -10,13 +10,15 @@ from dataclasses import asdict
 from importlib.resources import files
 
 from aiohttp import web
+from textual.screen import ModalScreen
 
 from .colors import PALETTES
-from .diagnostics import Diagnostics, failure, journal
+from .diagnostics import failure, journal
 from .i18n import LANGUAGES, error_text
-from .media import Gallery
-from .search import SearchScreen
 from .shortcuts import ACTIONS, bindings
+
+# Keep the form in sync with the running Python code across in-place upgrades.
+SETTINGS_HTML = files("telelog").joinpath("settings.html").read_text(encoding="utf-8")
 
 
 def key_fields(mapping):
@@ -78,16 +80,13 @@ class SettingsServer:
         self.app.notify(self.app.tr("browser", url), timeout=30)
 
     async def page(self, request):
-        template = (
-            files("telelog").joinpath("settings.html").read_text(encoding="utf-8")
-        )
         options = "".join(
             f'<option value="{code}">{html.escape(name)}</option>'
             for code, name in LANGUAGES.items()
         )
-        template = template.replace("{{language}}", self.app.prefs.language).replace(
-            "{{options}}", options
-        )
+        template = SETTINGS_HTML.replace(
+            "{{language}}", self.app.prefs.language
+        ).replace("{{options}}", options)
 
         def localize(match):
             kind, key = match.groups()
@@ -145,7 +144,8 @@ class SettingsServer:
                 data = await request.json()
                 current = self.feed_data()
                 if data["base"] != current or isinstance(
-                    self.app.screen, (Gallery, SearchScreen, Diagnostics)
+                    self.app.screen,
+                    ModalScreen,
                 ):
                     raise web.HTTPConflict(text=self.app.tr("folder_changed"))
                 feeds = data["feeds"]
@@ -191,7 +191,10 @@ class SettingsServer:
                 current = self.snapshot()
                 if payload["base"] != current:
                     raise web.HTTPConflict(text=self.app.tr("changed"))
-                if isinstance(self.app.screen, (Gallery, SearchScreen, Diagnostics)):
+                if isinstance(
+                    self.app.screen,
+                    ModalScreen,
+                ):
                     raise web.HTTPConflict(text=self.app.tr("close_gallery"))
                 data = payload["values"]
                 if (

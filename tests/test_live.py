@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
+from telethon import types
 from textual.widgets import Input
 
 from telelog.cli import TeleLog
@@ -62,10 +63,23 @@ def test_live_offline():
             for i in (3, 4):
                 await handle(SimpleNamespace(chat_id=12, message=raw(i)))
             assert [m.id for m in app.chats[app.current]] == [1, 2, 3, 4]
+            changed = client.add_event_handler.call_args_list[1].args[0]
+            await changed(
+                types.UpdateMessageReactions(
+                    types.PeerUser(12),
+                    4,
+                    types.MessageReactions(
+                        [types.ReactionCount(types.ReactionEmoji("🔥"), 2)]
+                    ),
+                )
+            )
+            assert app.chats[app.current][-1].reaction_summary() == "🔥 2"
             client.send_message.side_effect = OSError()
             await submit("draft")
             assert field.value == "draft"
-        assert client.remove_event_handler.call_count == 2
+        assert client.remove_event_handler.call_count == 3
+        for call in client.add_event_handler.call_args_list:
+            client.remove_event_handler.assert_any_call(call.args[0])
 
     asyncio.run(session())
 

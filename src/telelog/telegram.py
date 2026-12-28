@@ -4,13 +4,13 @@ import os
 from getpass import getpass
 from pathlib import Path
 
-from telethon import TelegramClient, events, functions, utils
+from telethon import TelegramClient, events, functions, types, utils
 
 from .diagnostics import record
 from .folders import build_folders
 from .i18n import startup_text
 from .media import attachment
-from .model import Message
+from .model import Message, Reaction
 from .streaming import VideoStream, play
 
 
@@ -53,6 +53,22 @@ def client_for_user(translate=startup_text):
     return client, remember
 
 
+class UnsupportedReactions(ValueError):
+    pass
+
+
+def reaction_counts(reactions):
+    return (
+        tuple(
+            Reaction(item.reaction.emoticon, item.count, item.chosen_order is not None)
+            for item in reactions.results
+            if isinstance(item.reaction, types.ReactionEmoji) and item.count
+        )
+        if reactions
+        else ()
+    )
+
+
 def convert(raw, translate=startup_text):
     sender = (
         "me"
@@ -76,6 +92,7 @@ def convert(raw, translate=startup_text):
         getattr(raw, "grouped_id", None),
         items,
         reply_to=getattr(raw, "reply_to_msg_id", None),
+        reactions=reaction_counts(getattr(raw, "reactions", None)),
     )
 
 
@@ -199,6 +216,41 @@ class Telegram:
         )
         return convert(raw, self.translate)
 
+    async def react(self, name, message_id, emoji):
+        peer = self.peers[name]
+        raw = await self.client.get_messages(peer, ids=message_id)
+        if not raw:
+            raise ValueError
+        existing = raw.reactions
+        if existing:
+            chosen = [
+                r.reaction for r in existing.results if r.chosen_order is not None
+            ]
+            if (
+                existing.min
+                or len(chosen) > 1
+                or any(not isinstance(r, types.ReactionEmoji) for r in chosen)
+            ):
+                raise UnsupportedReactions
+        result = await self.client(
+            functions.messages.SendReactionRequest(
+                peer=peer,
+                msg_id=message_id,
+                reaction=[types.ReactionEmoji(emoji)] if emoji else [],
+            )
+        )
+        for update in getattr(result, "updates", ()):
+            if (
+                isinstance(update, types.UpdateMessageReactions)
+                and update.msg_id == message_id
+                and not update.reactions.min
+            ):
+                return reaction_counts(update.reactions)
+        raw = await self.client.get_messages(peer, ids=message_id)
+        if not raw:
+            raise ValueError
+        return reaction_counts(raw.reactions)
+
     async def acknowledge(self, name, max_id):
         await self.client.send_read_acknowledge(self.peers[name], max_id=max_id)
 
@@ -208,7 +260,7 @@ class Telegram:
             if name and name != "saved":
                 update(name, dialog.dialog.read_inbox_max_id, dialog.unread_count)
 
-    def listen(self, receive, update, reconnect):
+    def listen(self, receive, update, reconnect, reactions):
         async def read(event):
             name = self.names.get(event.chat_id)
             raw = event.original_update
@@ -223,5 +275,16 @@ class Telegram:
             if name:
                 receive(name, convert(event.message, self.translate))
 
+        async def changed(event):
+            name = self.names.get(utils.get_peer_id(event.peer))
+            if name:
+                reactions(
+                    name,
+                    event.msg_id,
+                    reaction_counts(event.reactions),
+                    event.reactions.min,
+                )
+
+        self.client.add_event_handler(changed, events.Raw(types.UpdateMessageReactions))
         self.client.add_event_handler(handle, events.NewMessage())
-        return handle, read
+        return handle, read, changed

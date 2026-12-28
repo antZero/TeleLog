@@ -7,15 +7,21 @@ from pathlib import Path
 LANGUAGES = {"ru": "Русский", "en": "English"}
 
 
-@cache
-def catalog(language):
-    if language not in LANGUAGES:
-        raise ValueError("Unsupported language")
-    return json.loads(
+# A language switch must use the same release as the running UI.
+_CATALOGS = {
+    language: json.loads(
         files("telelog")
         .joinpath("locales", language + ".json")
         .read_text(encoding="utf-8")
     )
+    for language in LANGUAGES
+}
+
+
+def catalog(language):
+    if language not in _CATALOGS:
+        raise ValueError("Unsupported language")
+    return _CATALOGS[language]
 
 
 def translate(language, key, *args):

@@ -16,6 +16,7 @@ from rich.text import Text
 from telethon.errors import RPCError
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal, VerticalScroll
+from textual.screen import ModalScreen
 from textual.widgets import Input, Static
 from textual.worker import WorkerFailed
 
@@ -29,12 +30,13 @@ from .media import Gallery, demo_photo, open_file
 from .model import Message, demo_chats, group_posts
 from .modes import DEFAULT_TEMPLATE, Mode, template_parts
 from .preferences import Preferences
+from .reactions import EMOJI, ReactionPicker
 from .search import SearchScreen
 from .settings import SettingsServer
 from .shortcuts import ACTIONS, bindings, key_label
 from .sidebar import Sidebar
 from .startup import Start
-from .telegram import Telegram, client_for_user
+from .telegram import Telegram, UnsupportedReactions, client_for_user
 
 try:
     VERSION = version("telelog")
@@ -157,6 +159,7 @@ class TeleLog(App):
         )
         self.drafts = {}
         self.replies = {}
+        self.reacting = set()
         self.compact = self.prefs.compact and self.prefs.remember
         self.post = None
         self.expanded = False
@@ -534,7 +537,7 @@ class TeleLog(App):
             self.notify(self.tr("split_narrow"))
 
     def apply_panes(self):
-        if isinstance(self.screen, (Gallery, SearchScreen, Diagnostics)):
+        if isinstance(self.screen, ModalScreen):
             return
         self.sync_panes()
         if self.listing:
@@ -562,7 +565,7 @@ class TeleLog(App):
         self.query_one(Input).focus()
         if self.remote and not self.demo:
             self.listener = self.remote.listen(
-                self.receive, self.read_update, self.reconnect
+                self.receive, self.read_update, self.reconnect, self.reaction_update
             )
         if self.remote:
             self.watch(self.query_one(History), "scroll_y", self.scrolled, init=False)
@@ -636,7 +639,7 @@ class TeleLog(App):
             if (
                 previous
                 and (previous != self.reading or previous.copies != self.reading.copies)
-                and not isinstance(self.screen, (Gallery, SearchScreen, Diagnostics))
+                and not isinstance(self.screen, ModalScreen)
             ):
                 self.draw_reader(stay=True)
         if self.showing(name) and any(m.album for m in messages):
@@ -734,9 +737,7 @@ class TeleLog(App):
         self.run_worker(send())
 
     def at_end(self):
-        if self.reading is not None or isinstance(
-            self.screen, (Gallery, SearchScreen, Diagnostics)
-        ):
+        if self.reading is not None or isinstance(self.screen, ModalScreen):
             return False
         view = self.query_one(History)
         return view.scroll_y >= view.max_scroll_y and not (
@@ -745,7 +746,7 @@ class TeleLog(App):
 
     def scrolled(self, old, new):
         if (
-            isinstance(self.screen, (SearchScreen, Diagnostics))
+            isinstance(self.screen, (SearchScreen, Diagnostics, ReactionPicker))
             or self.reading is not None
             or self.listing
             or not self.current
@@ -774,13 +775,11 @@ class TeleLog(App):
             and self.listing
             and self.current is not None
             and self.showing(name)
-            and not isinstance(self.screen, Diagnostics)
+            and not isinstance(self.screen, (Diagnostics, ReactionPicker))
         ):
             self.paint_chat(incoming=True, stay=True)
         elif not self.listing and self.showing(name):
-            if self.reading is not None or isinstance(
-                self.screen, (Gallery, SearchScreen, Diagnostics)
-            ):
+            if self.reading is not None or isinstance(self.screen, ModalScreen):
                 return
             follow = self.at_end()
             if follow:
@@ -874,14 +873,14 @@ class TeleLog(App):
                 self.split
                 and self.listing
                 and self.showing(name)
-                and not isinstance(self.screen, Diagnostics)
+                and not isinstance(self.screen, (Diagnostics, ReactionPicker))
             ):
                 self.paint_chat(stay=bool(offset))
             if (
                 not self.showing(name)
                 or self.listing
                 or self.reading is not None
-                or isinstance(self.screen, (Gallery, SearchScreen, Diagnostics))
+                or isinstance(self.screen, ModalScreen)
             ):
                 return
             view = self.query_one(History)
@@ -1068,6 +1067,80 @@ class TeleLog(App):
         else:
             bar.update("")
 
+    def reaction_update(self, name, message_id, reactions, partial=False):
+        rows = self.chats.get(name, [])
+        for i, msg in enumerate(rows):
+            if msg.id != message_id:
+                continue
+            if partial:
+                mine = {r.emoji for r in msg.reactions if r.mine}
+                reactions = tuple(replace(r, mine=r.emoji in mine) for r in reactions)
+            if msg.reactions == reactions:
+                return
+            rows[i] = replace(msg, reactions=reactions)
+            if self.showing(name):
+                self.refresh_reactions()
+            return
+
+    def refresh_reactions(self):
+        if isinstance(self.screen, ModalScreen):
+            return
+        if self.reading is not None:
+            self.draw_reader(stay=True)
+        elif self.listing:
+            if self.split and self.current is not None:
+                self.paint_chat(stay=True)
+        else:
+            self.reformat_history()
+
+    def action_react(self, emoji=None):
+        rows = self.posts() if not self.listing else []
+        if not rows:
+            self.notify(self.tr("no_reaction_post"))
+            return
+        selected = self.reading or self.post
+        target = rows[rows.index(selected)] if selected in rows else rows[-1]
+        name = target.source or self.current
+        key = (name, target.id)
+
+        async def send(choice):
+            try:
+                with timed("chat.react"):
+                    if self.remote:
+                        counts = await self.remote.react(*key, choice)
+                    else:
+                        counts = target.with_reaction(choice).reactions
+                self.reaction_update(*key, counts)
+                self.notify(
+                    self.tr("reaction_done") if choice else self.tr("reaction_removed")
+                )
+            except UnsupportedReactions:
+                self.notify(self.tr("reaction_protected"), severity="warning")
+            except (OSError, RuntimeError, ValueError, RPCError) as exc:
+                self.notify(
+                    self.tr("reaction_error", type(exc).__name__), severity="error"
+                )
+            finally:
+                self.reacting.discard(key)
+
+        def submit(choice):
+            if key in self.reacting:
+                self.notify(self.tr("reaction_busy"))
+                return
+            self.reacting.add(key)
+            self.run_worker(send(choice))
+
+        def restore(choice):
+            self.sync_panes()
+            self.refresh_reactions()
+            if choice is not None:
+                submit(choice)
+
+        if emoji is None:
+            self.push_screen(ReactionPicker(self.label(name), target), restore)
+        else:
+            submit(emoji)
+
     def action_reply(self):
         if self.listing or self.current is None:
             self.notify(self.tr("open_chat_reply"))
@@ -1114,10 +1187,13 @@ class TeleLog(App):
             else self.alias(self.current) or self.current
         )
         index = rows.index(post) + 1
+        self.reading = post = rows[index - 1]
         self.query_one("#bar", Static).update(
             self.tr("reader_title", title, post.time, index, len(rows))
         )
         body = Text(post.display_body())
+        if post.reactions:
+            body.append("\n" + post.reaction_summary(), self.palette.accent)
         if post.copies:
             sources = "   ".join(
                 f"{i} · {self.label(item.source)}"
@@ -1195,10 +1271,7 @@ class TeleLog(App):
             self.redraw_chat()
 
     def resize_history(self):
-        if (
-            isinstance(self.screen, (Gallery, SearchScreen, Diagnostics))
-            or self.reading is not None
-        ):
+        if isinstance(self.screen, ModalScreen) or self.reading is not None:
             return
         if self.listing:
             if self.split and self.current is not None:
@@ -1274,7 +1347,7 @@ class TeleLog(App):
         return "" if value.startswith(":") else value.casefold()
 
     def refresh_chats(self):
-        if isinstance(self.screen, Diagnostics):
+        if isinstance(self.screen, (Diagnostics, ReactionPicker)):
             return
         active = self.matches[self.selection] if self.matches else None
         self.show_list(reset=False, active=active)
@@ -1404,11 +1477,7 @@ class TeleLog(App):
         return header, rows, empty
 
     def refresh_sidebar(self):
-        if (
-            not self.split
-            or self.listing
-            or isinstance(self.screen, (Gallery, SearchScreen, Diagnostics))
-        ):
+        if not self.split or self.listing or isinstance(self.screen, ModalScreen):
             return
         header, rows, empty = self.list_rows(False)
         selected = next((i for i, row in enumerate(rows) if row[0] == self.current), -1)
@@ -1668,6 +1737,16 @@ class TeleLog(App):
         if value.split(maxsplit=1)[:1] in ([":logs"], [":debug"]):
             event.input.value = ""
             self.log_command(value)
+            return
+        if value.split(maxsplit=1)[:1] == [":react"]:
+            event.input.value = ""
+            arg = value[len(":react") :].strip().removesuffix("\ufe0f")
+            if not arg:
+                self.action_react()
+            elif arg == "clear" or arg in EMOJI:
+                self.action_react("" if arg == "clear" else arg)
+            else:
+                self.notify(self.tr("reaction_invalid"))
             return
         if value == ":reply":
             event.input.value = ""

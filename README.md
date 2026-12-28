@@ -131,7 +131,15 @@ Select a post with the arrow keys or open it in the F9 reader. Press **Ctrl+R** 
 
 Each chat keeps its own draft and reply target for the current session. Moving the selection or receiving a new message does not change the target. If sending fails, the reply stays ready to retry. Replies show a ↩ marker with the original message ID, or a `reply_to` field in JSON mode.
 
-Feeds are read-only. Use `:source` to open the original chat before replying. Telegram chat permissions still apply. Reassign the shortcut under **F12 → Keyboard** or with `:bind reply ctrl+y`.
+To send a text reply from a feed, use `:source` to open the original chat. Telegram chat permissions still apply. Reassign the shortcut under **F12 → Keyboard** or with `:bind reply ctrl+y`.
+
+## Reactions
+
+Select a post or open it in the F9 reader. Press **Ctrl+E** or enter `:react`. The picker shows the target chat and a short excerpt. Choose an emoji with the arrows and press **Enter** to set it. **Delete** removes your reaction and **Esc** cancels. Reassign the shortcut in **F12 → Keyboard**.
+
+Use `:react 🔥` to send immediately or `:react clear` to remove your reaction. The picker offers twelve standard emoji. Telegram may restrict the available reactions in a chat. TeleLog supports a single standard reaction per user and leaves existing multiple or custom selections intact.
+
+Counts appear below posts, with ✓ beside your own reaction. JSON and YAML include a `reactions` field when available. In a feed the reaction goes to the displayed source only. For an album it goes to the first message. Demo reactions stay local and reset on exit.
 
 ## Search and unread chats
 

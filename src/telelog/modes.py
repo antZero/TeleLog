@@ -73,6 +73,11 @@ def render(
         data = {"time": stamp, "chat": chat, "sender": sender, "message": body}
         if message.reply_to is not None:
             data["reply_to"] = message.reply_to
+        if message.reactions:
+            data["reactions"] = [
+                {"emoji": r.emoji, "count": r.count, "mine": r.mine}
+                for r in message.reactions
+            ]
         if mode == Mode.json:
             return Text(json.dumps(data, ensure_ascii=False))
         line = Text()

@@ -1,5 +1,5 @@
 {
-  "help": ":logs [debug|info|warning|error|clear]  :debug on|off  :feed dedup on|off  :source N  :reply  :cancel  :find ТЕКСТ  :set unread_only on|off  :lang ru|en  :feed read on|off  :source  :feed list  :feed new|add|remove|open|delete NAME  :settings  :color post #RRGGBB  :color reset  :download  :preview  :open  :keys  :bind ACTION KEY  :unbind ACTION  :resetkeys  :set split|brand|hints|prompt|remember|unread_first on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :folder N  :ls  :use <номер или имя>  :more  :mode docker|minimal|spring|json|k8s|nginx|sql|yaml|template  :template [reset|…]  :q  •  :: для текста с двоеточием",
+  "help": ":react [👍|clear]  :logs [debug|info|warning|error|clear]  :debug on|off  :feed dedup on|off  :source N  :reply  :cancel  :find ТЕКСТ  :set unread_only on|off  :lang ru|en  :feed read on|off  :source  :feed list  :feed new|add|remove|open|delete NAME  :settings  :color post #RRGGBB  :color reset  :download  :preview  :open  :keys  :bind ACTION KEY  :unbind ACTION  :resetkeys  :set split|brand|hints|prompt|remember|unread_first on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :folder N  :ls  :use <номер или имя>  :more  :mode docker|minimal|spring|json|k8s|nginx|sql|yaml|template  :template [reset|…]  :q  •  :: для текста с двоеточием",
   "all": "Все",
   "work": "Работа",
   "personal": "Личные",
@@ -16,7 +16,7 @@
   "settings_error": "Не удалось записать настройки",
   "server_error": "Не удалось запустить страницу настроек",
   "search": "Поиск по названию или :команда",
-  "chat_hint": "{up}{down} пост  Enter читать  {browse} чаты  {prev_mode}/{next_mode} режим  {next_chat} следующий чат  {prev_folder}/{next_folder} папки  {compact} компактно  {find} поиск  :keys  :q  {reply} ответить",
+  "chat_hint": "{up}{down} пост  Enter читать  {browse} чаты  {prev_mode}/{next_mode} режим  {next_chat} следующий чат  {prev_folder}/{next_folder} папки  {compact} компактно  {find} поиск  :keys  :q  {reply} ответить  {react} реакции",
   "counts_error": "Не удалось обновить счётчики",
   "read_error": "Не удалось подтвердить прочтение",
   "no_more": "Больше сообщений нет",
@@ -226,5 +226,14 @@
   "split_folders": "Выберите папку слева и нажмите Enter",
   "structured_full": "{0} всегда выводится полностью. {{prev_mode}}/{{next_mode}} сменить формат",
   "web_template": "Шаблон сообщения",
-  "web_bad_template": "Нужен один {message}. Используйте только указанные поля и до 512 символов."
+  "web_bad_template": "Нужен один {message}. Используйте только указанные поля и до 512 символов.",
+  "web_react": "Реакции",
+  "reaction_keys": "← → выбор · Enter поставить · Del снять · Esc назад",
+  "reaction_invalid": "Откройте :react для выбора реакции",
+  "no_reaction_post": "Сначала выберите пост",
+  "reaction_done": "Реакция поставлена",
+  "reaction_removed": "Реакция снята",
+  "reaction_error": "Не удалось изменить реакцию ({0})",
+  "reaction_busy": "Реакция уже отправляется",
+  "reaction_protected": "Не удалось безопасно заменить набор реакций. Измените его в Telegram."
 }

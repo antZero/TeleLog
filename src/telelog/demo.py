@@ -314,6 +314,12 @@ class Demo:
             text,
         )
 
+    async def react(self, name, message_id, emoji):
+        rows = self.records[name]
+        index = next(i for i, row in enumerate(rows) if row.id == message_id)
+        rows[index] = rows[index].with_reaction(emoji)
+        return rows[index].reactions
+
     async def acknowledge(self, name, max_id):
         # TeleLog applies the local counter change after this coroutine returns.
         pass

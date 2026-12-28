@@ -26,6 +26,7 @@ ACTIONS = {
     "unread": ("unread", "f11"),
     "reply": ("reply", "ctrl+r"),
     "split": ("split", "ctrl+b"),
+    "react": ("react", "ctrl+e"),
 }
 
 
@@ -58,7 +59,16 @@ def bindings(overrides):
             key = "+".join([*sorted(parts[:-1]), parts[-1]])
             if (
                 name
-                in {"preview", "open", "settings", "find", "unread", "reply", "split"}
+                in {
+                    "preview",
+                    "open",
+                    "settings",
+                    "find",
+                    "unread",
+                    "reply",
+                    "split",
+                    "react",
+                }
                 and name not in overrides
                 and key in result
             ):

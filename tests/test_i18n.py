@@ -63,3 +63,25 @@ def test_language_switch():
             assert Preferences.load().language == "ru"
 
     asyncio.run(run())
+
+
+def test_settings_survive_in_place_update(monkeypatch, tmp_path):
+    from telelog import i18n, settings
+
+    (tmp_path / "settings.html").write_text("{{html:web_new_release_only}}")
+    monkeypatch.setattr(settings, "files", lambda package: tmp_path)
+    monkeypatch.setattr(i18n, "files", lambda package: tmp_path)
+
+    async def run():
+        app = TeleLog()
+        async with app.run_test(), ClientSession() as client:
+            url = (await app.settings_server.start()).split("#")[0]
+            for language in LANGUAGES:
+                app.prefs.language = language
+                async with client.get(url) as response:
+                    assert response.status == 200
+                    page = await response.text()
+                    assert f'<html lang="{language}">' in page
+                    assert app.tr("web_appearance") in page
+
+    asyncio.run(run())

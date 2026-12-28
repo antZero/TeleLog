@@ -5,6 +5,13 @@ from datetime import datetime, timedelta
 
 
 @dataclass(frozen=True)
+class Reaction:
+    emoji: str
+    count: int
+    mine: bool = False
+
+
+@dataclass(frozen=True)
 class Message:
     time: datetime
     sender: str
@@ -16,6 +23,24 @@ class Message:
     source: str | None = None
     reply_to: int | None = None
     copies: tuple[Message, ...] = field(default=(), compare=False)
+
+    reactions: tuple[Reaction, ...] = field(default=(), compare=False)
+
+    def reaction_summary(self):
+        return "  ".join(
+            f"{r.emoji} {r.count}" + (" ✓" if r.mine else "") for r in self.reactions
+        )
+
+    def with_reaction(self, emoji):
+        counts = {r.emoji: r.count - int(r.mine) for r in self.reactions}
+        if emoji:
+            counts[emoji] = counts.get(emoji, 0) + 1
+        return replace(
+            self,
+            reactions=tuple(
+                Reaction(key, n, key == emoji) for key, n in counts.items() if n
+            ),
+        )
 
     def display_body(self):
         if not self.attachments:

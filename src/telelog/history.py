@@ -62,12 +62,24 @@ class Messages(Static):
         for index, (message, source) in enumerate(posts):
             short = compact and not (index == selected and expanded)
             prefix = divider.get(index)
-            key = (message, source, width, mode, palette, short, prefix, pattern)
+            key = (
+                message,
+                message.reactions,
+                source,
+                width,
+                mode,
+                palette,
+                short,
+                prefix,
+                pattern,
+            )
             block = self.cache.get(key)
             if block is None:
                 text = render(message, source, mode, palette, template)
                 if short:
                     text = preview(text, width, palette)
+                if message.reactions and not mode.structured:
+                    text.append("\n" + message.reaction_summary(), palette.accent)
                 if prefix:
                     text = Text(prefix, palette.accent) + text
                 block = PostLayout(text, list(text.wrap(self.app.console, width)))

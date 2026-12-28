@@ -1,5 +1,5 @@
 {
-  "help": ":logs [debug|info|warning|error|clear]  :debug on|off  :feed dedup on|off  :source N  :reply  :cancel  :find TEXT  :set unread_only on|off  :lang ru|en  :feed read on|off  :source  :feed list  :feed new|add|remove|open|delete NAME  :settings  :color post #RRGGBB  :color reset  :download  :preview  :open  :keys  :bind ACTION KEY  :unbind ACTION  :resetkeys  :set split|brand|hints|prompt|remember|unread_first on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :folder N  :ls  :use <number or name>  :more  :mode docker|minimal|spring|json|k8s|nginx|sql|yaml|template  :template [reset|…]  :q  •  :: to start a message with a colon",
+  "help": ":react [👍|clear]  :logs [debug|info|warning|error|clear]  :debug on|off  :feed dedup on|off  :source N  :reply  :cancel  :find TEXT  :set unread_only on|off  :lang ru|en  :feed read on|off  :source  :feed list  :feed new|add|remove|open|delete NAME  :settings  :color post #RRGGBB  :color reset  :download  :preview  :open  :keys  :bind ACTION KEY  :unbind ACTION  :resetkeys  :set split|brand|hints|prompt|remember|unread_first on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :folder N  :ls  :use <number or name>  :more  :mode docker|minimal|spring|json|k8s|nginx|sql|yaml|template  :template [reset|…]  :q  •  :: to start a message with a colon",
   "all": "All",
   "work": "Work",
   "personal": "Personal",
@@ -16,7 +16,7 @@
   "settings_error": "Could not save settings",
   "server_error": "Could not start the settings page",
   "search": "Search by name or enter a :command",
-  "chat_hint": "{up}{down} post  Enter read  {browse} chats  {prev_mode}/{next_mode} mode  {next_chat} next chat  {prev_folder}/{next_folder} folders  {compact} compact  {find} search  :keys  :q  {reply} reply",
+  "chat_hint": "{up}{down} post  Enter read  {browse} chats  {prev_mode}/{next_mode} mode  {next_chat} next chat  {prev_folder}/{next_folder} folders  {compact} compact  {find} search  :keys  :q  {reply} reply  {react} reactions",
   "counts_error": "Could not refresh unread counts",
   "read_error": "Could not mark messages as read",
   "no_more": "No older messages",
@@ -226,5 +226,14 @@
   "split_folders": "Select a folder on the left and press Enter",
   "structured_full": "{0} always shows full posts. {{prev_mode}}/{{next_mode}} switch format",
   "web_template": "Message template",
-  "web_bad_template": "Include {message} exactly once. Use only the listed fields and up to 512 characters."
+  "web_bad_template": "Include {message} exactly once. Use only the listed fields and up to 512 characters.",
+  "web_react": "Reactions",
+  "reaction_keys": "← → choose · Enter set · Del remove · Esc cancel",
+  "reaction_invalid": "Open :react to choose a reaction",
+  "no_reaction_post": "Select a post first",
+  "reaction_done": "Reaction set",
+  "reaction_removed": "Reaction removed",
+  "reaction_error": "Could not update reaction ({0})",
+  "reaction_busy": "Reaction already in progress",
+  "reaction_protected": "Cannot safely replace the current reactions. Edit them in Telegram."
 }
