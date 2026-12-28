@@ -1,5 +1,5 @@
 {
-  "help": ":react [👍|clear]  :logs [debug|info|warning|error|clear]  :debug on|off  :feed dedup on|off  :source N  :reply  :cancel  :find ТЕКСТ  :set unread_only on|off  :lang ru|en  :feed read on|off  :source  :feed list  :feed new|add|remove|open|delete NAME  :settings  :color post #RRGGBB  :color reset  :download  :preview  :open  :keys  :bind ACTION KEY  :unbind ACTION  :resetkeys  :set split|brand|hints|prompt|remember|unread_first on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :folder N  :ls  :use <номер или имя>  :more  :mode docker|minimal|spring|json|k8s|nginx|sql|yaml|template  :template [reset|…]  :q  •  :: для текста с двоеточием",
+  "help": ":edit  :delete  :react [👍|clear]  :logs [debug|info|warning|error|clear]  :debug on|off  :feed dedup on|off  :source N  :reply  :cancel  :find ТЕКСТ  :set unread_only on|off  :lang ru|en  :feed read on|off  :source  :feed list  :feed new|add|remove|open|delete NAME  :settings  :color post #RRGGBB  :color reset  :download  :preview  :open  :keys  :bind ACTION KEY  :unbind ACTION  :resetkeys  :set split|brand|hints|prompt|remember|unread_first on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :folder N  :ls  :use <номер или имя>  :more  :mode docker|minimal|spring|json|k8s|nginx|sql|yaml|template  :template [reset|…]  :q  •  :: для текста с двоеточием",
   "all": "Все",
   "work": "Работа",
   "personal": "Личные",
@@ -235,5 +235,15 @@
   "reaction_removed": "Реакция снята",
   "reaction_error": "Не удалось изменить реакцию ({0})",
   "reaction_busy": "Реакция уже отправляется",
-  "reaction_protected": "Не удалось безопасно заменить набор реакций. Измените его в Telegram."
+  "reaction_protected": "Не удалось безопасно заменить набор реакций. Измените его в Telegram.",
+  "web_edit_message": "Изменить сообщение",
+  "web_delete_message": "Удалить сообщение",
+  "edit_confirm": "Ctrl+S сохранить без форматирования · Enter новая строка · Esc отмена",
+  "delete_confirm": "Удалить у всех без возможности восстановления? Ctrl+Y удалить · Esc отмена",
+  "empty_edit": "Введите текст сообщения или нажмите Esc",
+  "change_failed": "Не удалось изменить сообщение ({0}). Esc для отмены.",
+  "change_choose": "Выберите своё сообщение в чате. Альбомы пока не поддерживаются.",
+  "change_source": "Для изменения сообщения откройте исходный чат через :source",
+  "deleted": "Сообщение удалено",
+  "edited": "Сообщение изменено"
 }

@@ -24,7 +24,12 @@ class Message:
     reply_to: int | None = None
     copies: tuple[Message, ...] = field(default=(), compare=False)
 
+    outgoing: bool | None = None
     reactions: tuple[Reaction, ...] = field(default=(), compare=False)
+
+    @property
+    def mine(self):
+        return self.outgoing if self.outgoing is not None else self.sender == "me"
 
     def reaction_summary(self):
         return "  ".join(

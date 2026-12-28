@@ -1,5 +1,5 @@
 {
-  "help": ":react [👍|clear]  :logs [debug|info|warning|error|clear]  :debug on|off  :feed dedup on|off  :source N  :reply  :cancel  :find TEXT  :set unread_only on|off  :lang ru|en  :feed read on|off  :source  :feed list  :feed new|add|remove|open|delete NAME  :settings  :color post #RRGGBB  :color reset  :download  :preview  :open  :keys  :bind ACTION KEY  :unbind ACTION  :resetkeys  :set split|brand|hints|prompt|remember|unread_first on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :folder N  :ls  :use <number or name>  :more  :mode docker|minimal|spring|json|k8s|nginx|sql|yaml|template  :template [reset|…]  :q  •  :: to start a message with a colon",
+  "help": ":edit  :delete  :react [👍|clear]  :logs [debug|info|warning|error|clear]  :debug on|off  :feed dedup on|off  :source N  :reply  :cancel  :find TEXT  :set unread_only on|off  :lang ru|en  :feed read on|off  :source  :feed list  :feed new|add|remove|open|delete NAME  :settings  :color post #RRGGBB  :color reset  :download  :preview  :open  :keys  :bind ACTION KEY  :unbind ACTION  :resetkeys  :set split|brand|hints|prompt|remember|unread_first on|off  :alias NAME  :unalias  :theme terminal|mono|classic  :start folders|chats|saved  :folders  :folder N  :ls  :use <number or name>  :more  :mode docker|minimal|spring|json|k8s|nginx|sql|yaml|template  :template [reset|…]  :q  •  :: to start a message with a colon",
   "all": "All",
   "work": "Work",
   "personal": "Personal",
@@ -235,5 +235,15 @@
   "reaction_removed": "Reaction removed",
   "reaction_error": "Could not update reaction ({0})",
   "reaction_busy": "Reaction already in progress",
-  "reaction_protected": "Cannot safely replace the current reactions. Edit them in Telegram."
+  "reaction_protected": "Cannot safely replace the current reactions. Edit them in Telegram.",
+  "web_edit_message": "Edit message",
+  "web_delete_message": "Delete message",
+  "edit_confirm": "Ctrl+S save as plain text · Enter new line · Esc cancel",
+  "delete_confirm": "Permanently delete for everyone? Ctrl+Y delete · Esc cancel",
+  "empty_edit": "Enter some text or press Esc",
+  "change_failed": "Could not change message ({0}). Press Esc to cancel.",
+  "change_choose": "Select your own message in a chat. Albums are not supported yet.",
+  "change_source": "Open the original chat with :source to change a message.",
+  "deleted": "Message deleted",
+  "edited": "Message edited"
 }

@@ -133,6 +133,16 @@ Each chat keeps its own draft and reply target for the current session. Moving t
 
 To send a text reply from a feed, use `:source` to open the original chat. Telegram chat permissions still apply. Reassign the shortcut under **F12 → Keyboard** or with `:bind reply ctrl+y`.
 
+## Editing and deleting messages
+
+Select one of your outgoing messages with the arrow keys or open it in the F9 reader. In a feed, use `:source` to open the original chat first. Albums are excluded.
+
+- **Ctrl+G** or `:edit` opens a separate editor. **Enter** adds a line. **Ctrl+S** saves the text as plain text, removing any original formatting. An unsuccessful save keeps your edit available for retry.
+- **Ctrl+D** or `:delete` shows the chat, message ID and content. **Ctrl+Y** confirms permanent deletion for everyone. Enter does not confirm deletion.
+- **Esc** cancels either dialog. Your chat draft stays in place. Deleting a message also clears any pending reply to it.
+
+Telegram permissions and time limits apply. Try both actions locally with `uv run telelog --demo --start saved`. Reassign the opening shortcuts under **F12 → Keyboard**.
+
 ## Reactions
 
 Select a post or open it in the F9 reader. Press **Ctrl+E** or enter `:react`. The picker shows the target chat and a short excerpt. Choose an emoji with the arrows and press **Enter** to set it. **Delete** removes your reaction and **Esc** cancels. Reassign the shortcut in **F12 → Keyboard**.
@@ -149,7 +159,7 @@ Press **Ctrl+F** in a chat or feed, type a query and press **Enter**. You can al
 - **PgUp / PgDn** scroll through the original chat around the match (up to 10 messages on either side). Literal matches are highlighted without regard to case.
 - **Esc** cancels search and returns to the previous position and draft. Searching does not send read receipts.
 
-Press **F11** in a chat list to show only chats and feeds with unread messages. The filter works alongside name search and persists across launches. Toggle it in **F12 → General → Unread only** or with `:set unread_only on` and `:set unread_only off`. If your terminal captures F11, use `:bind unread ctrl+g`. The search shortcut can be changed with `:bind find ctrl+y`.
+Press **F11** in a chat list to show only chats and feeds with unread messages. The filter works alongside name search and persists across launches. Toggle it in **F12 → General → Unread only** or with `:set unread_only on` and `:set unread_only off`. If your terminal captures F11, use `:bind unread ctrl+u`. The search shortcut can be changed with `:bind find ctrl+y`.
 
 ## Custom feeds
 

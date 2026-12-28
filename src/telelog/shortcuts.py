@@ -27,6 +27,8 @@ ACTIONS = {
     "reply": ("reply", "ctrl+r"),
     "split": ("split", "ctrl+b"),
     "react": ("react", "ctrl+e"),
+    "edit": ("edit", "ctrl+g"),
+    "delete": ("delete", "ctrl+d"),
 }
 
 
@@ -68,6 +70,8 @@ def bindings(overrides):
                     "reply",
                     "split",
                     "react",
+                    "edit",
+                    "delete",
                 }
                 and name not in overrides
                 and key in result

@@ -93,6 +93,7 @@ def convert(raw, translate=startup_text):
         items,
         reply_to=getattr(raw, "reply_to_msg_id", None),
         reactions=reaction_counts(getattr(raw, "reactions", None)),
+        outgoing=bool(raw.out),
     )
 
 
@@ -215,6 +216,32 @@ class Telegram:
             self.peers[name], body, parse_mode=None, link_preview=False, **options
         )
         return convert(raw, self.translate)
+
+    async def change_message(self, name, target, body):
+        peer = self.peers[name]
+        raw = await self.client.get_messages(peer, ids=target.id)
+        # Non-channel Telegram IDs are not scoped to the supplied dialog.
+        if (
+            not raw
+            or not target.mine
+            or not raw.out
+            or raw.id != target.id
+            or self.names.get(raw.chat_id) != name
+            or getattr(raw, "grouped_id", None)
+            or getattr(raw, "action", None)
+            or (raw.raw_text or "") != target.body
+        ):
+            raise ValueError
+        if body is None:
+            await self.client.delete_messages(peer, [target.id], revoke=True)
+        else:
+            await self.client.edit_message(
+                peer,
+                target.id,
+                body,
+                parse_mode=None,
+                link_preview=bool(raw.web_preview),
+            )
 
     async def react(self, name, message_id, emoji):
         peer = self.peers[name]

@@ -23,6 +23,7 @@ from textual.worker import WorkerFailed
 from .colors import PALETTES, Scheme, validate_colors
 from .demo import Demo, DemoPreferences
 from .diagnostics import Diagnostics, failure, journal, record, timed
+from .editing import MessageDialog
 from .feeds import Feed, timeline, update_options, validate_feeds
 from .history import Messages
 from .i18n import LANGUAGES, error_text, startup_text
@@ -723,7 +724,7 @@ class TeleLog(App):
                         await self.remote.acknowledge(name, target)
                     if self.remote.read_max.get(name, 0) < target:
                         remaining = sum(
-                            m.id > target and m.sender != "me" for m in self.chats[name]
+                            m.id > target and not m.mine for m in self.chats[name]
                         )
                         self.read_update(name, target, remaining)
             except (OSError, ValueError, RuntimeError, RPCError):
@@ -764,7 +765,7 @@ class TeleLog(App):
         self.merge(name, [message])
         if (
             name != "saved"
-            and message.sender != "me"
+            and not message.mine
             and message.id > self.remote.read_max.get(name, 0)
         ):
             self.remote.unread[name] += 1
@@ -1079,10 +1080,10 @@ class TeleLog(App):
                 return
             rows[i] = replace(msg, reactions=reactions)
             if self.showing(name):
-                self.refresh_reactions()
+                self.refresh_messages()
             return
 
-    def refresh_reactions(self):
+    def refresh_messages(self):
         if isinstance(self.screen, ModalScreen):
             return
         if self.reading is not None:
@@ -1132,7 +1133,7 @@ class TeleLog(App):
 
         def restore(choice):
             self.sync_panes()
-            self.refresh_reactions()
+            self.refresh_messages()
             if choice is not None:
                 submit(choice)
 
@@ -1140,6 +1141,63 @@ class TeleLog(App):
             self.push_screen(ReactionPicker(self.label(name), target), restore)
         else:
             submit(emoji)
+
+    def action_edit(self):
+        self.change_message(delete=False)
+
+    def action_delete(self):
+        self.change_message(delete=True)
+
+    def change_message(self, *, delete):
+        if self.listing or self.current is None:
+            self.notify(self.tr("change_choose"))
+            return
+        if isinstance(self.current, Feed):
+            self.notify(self.tr("change_source"))
+            return
+        rows = self.posts()
+        target = self.reading or self.post or (rows[-1] if rows else None)
+        if not target or not target.mine or target.album:
+            self.notify(self.tr("change_choose"))
+            return
+        name = self.current
+
+        def restore(result):
+            self.sync_panes()
+            if result is not None:
+                message_id, body = result
+                self.apply_message_change(name, message_id, body)
+                self.notify(self.tr("deleted" if delete else "edited"))
+            self.refresh_messages()
+
+        self.push_screen(MessageDialog(name, target, delete), restore)
+
+    def apply_message_change(self, name, message_id, body):
+        messages = self.chats[name]
+        for index, msg in enumerate(messages):
+            if msg.id != message_id:
+                continue
+            if body is None:
+                messages.pop(index)
+                updated = None
+            else:
+                updated = messages[index] = replace(msg, body=body)
+            reply = self.replies.get(name)
+            if reply and reply.id == message_id:
+                if updated is None:
+                    self.replies.pop(name)
+                else:
+                    self.replies[name] = updated
+            if self.current == name:
+                for attr in ("post", "reading", "feed_post"):
+                    selected = getattr(self, attr, None)
+                    if selected and selected.id == message_id:
+                        setattr(self, attr, updated)
+                if updated is None:
+                    self.expanded = False
+                    if self.post is None and index < len(messages):
+                        self.post = messages[index]
+            return
 
     def action_reply(self):
         if self.listing or self.current is None:
@@ -1528,7 +1586,7 @@ class TeleLog(App):
         for message in rows:
             if (
                 alias
-                and message.sender != "me"
+                and not message.mine
                 and (
                     str(message.sender_id) == self.chat_key(self.current)
                     or message.sender == self.current.partition(" · ")[2]
@@ -1554,7 +1612,7 @@ class TeleLog(App):
         if self.boundary and not self.style_mode.structured:
             last, count = self.boundary
             for i, message in enumerate(rows):
-                if message.id > last and message.sender != "me":
+                if message.id > last and not message.mine:
                     divider[i] = self.tr("unread", count)
                     break
         messages = self.query_one(Messages)
@@ -1748,6 +1806,10 @@ class TeleLog(App):
             else:
                 self.notify(self.tr("reaction_invalid"))
             return
+        if value in (":edit", ":delete"):
+            event.input.value = ""
+            self.change_message(delete=value == ":delete")
+            return
         if value == ":reply":
             event.input.value = ""
             self.action_reply()
@@ -1821,7 +1883,7 @@ class TeleLog(App):
                         datetime.now(),
                         "me",
                         body,
-                        id=len(messages) + 1,
+                        id=messages[-1].id + 1 if messages else 1,
                         reply_to=reply_id,
                     )
                 )

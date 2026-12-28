@@ -2,7 +2,7 @@
 
 import asyncio
 import secrets
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from importlib.resources import files
 
@@ -59,6 +59,7 @@ class Demo:
         self.video = None
         self.sequence = 0
         self._seed()
+        self.last_ids = {name: rows[-1].id for name, rows in self.records.items()}
         self.peers = list(self.records)
         self.names = {f"demo:{name}": name for name in self.peers}
         self.folders = [
@@ -285,12 +286,17 @@ class Demo:
                 yield row
 
     async def context(self, name, message_id):
-        return self.records[name][max(0, message_id - 11) : message_id + 10]
+        rows = self.records[name]
+        index = next((i for i, row in enumerate(rows) if row.id == message_id), None)
+        if index is None:
+            return []
+        return rows[max(0, index - 10) : index + 11]
 
     def append(self, name, sender, body, reply_to=None):
         rows = self.records[name]
         self.now += timedelta(seconds=17)
-        row = Message(self.now, sender, body, id=len(rows) + 1, reply_to=reply_to)
+        self.last_ids[name] += 1
+        row = Message(self.now, sender, body, id=self.last_ids[name], reply_to=reply_to)
         rows.append(row)
         return row
 
@@ -313,6 +319,16 @@ class Demo:
             else "mina",
             text,
         )
+
+    async def change_message(self, name, target, body):
+        rows = self.records[name]
+        index = rows.index(target)
+        if not rows[index].mine:
+            raise ValueError
+        if body is None:
+            rows.pop(index)
+        else:
+            rows[index] = replace(rows[index], body=body)
 
     async def react(self, name, message_id, emoji):
         rows = self.records[name]
