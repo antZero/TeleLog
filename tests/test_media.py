@@ -33,7 +33,7 @@ def test_gallery(monkeypatch):
     launch = AsyncMock()
     zoom = AsyncMock(side_effect=[11, 0, 11, 0])
     monkeypatch.setattr("telelog.media.photo_window", zoom)
-    monkeypatch.setattr("telelog.cli.open_file", launch)
+    monkeypatch.setattr("telelog.app.open_file", launch)
 
     async def session():
         app = TeleLog()
@@ -113,7 +113,7 @@ def test_transfer_progress(monkeypatch):
             return "test.mp4"
 
         launch = AsyncMock()
-        monkeypatch.setattr("telelog.cli.open_file", launch)
+        monkeypatch.setattr("telelog.app.open_file", launch)
         monkeypatch.setattr(app, "download_item", AsyncMock(side_effect=download))
         async with app.run_test() as pilot:
             app.switch("coffee")
@@ -139,7 +139,7 @@ def test_stalled_download(monkeypatch):
         remote = Demo()
         app = TeleLog(remote=remote)
         launch = AsyncMock()
-        monkeypatch.setattr("telelog.cli.open_file", launch)
+        monkeypatch.setattr("telelog.app.open_file", launch)
 
         async def stall(name, item, path, preview, progress):
             path.write_bytes(b"x")
@@ -157,7 +157,7 @@ def test_stalled_download(monkeypatch):
             await pilot.press("enter")
             await app.workers.wait_for_complete()
             assert not app.opening and not app.transfer
-            monkeypatch.setattr("telelog.cli.DOWNLOAD_IDLE_SECONDS", 0.03)
+            monkeypatch.setattr("telelog.app.DOWNLOAD_IDLE_SECONDS", 0.03)
             await pilot.press("ctrl+o")
             await app.workers.wait_for_complete()
             assert not app.opening and not app.transfer

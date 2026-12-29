@@ -10,3 +10,10 @@ Work on `refactor/architecture`. Preserve commands, configuration, localized lab
 6. Separate demo fixtures, review package boundaries and update developer documentation.
 
 Run Ruff and pytest for Python changes. For browser changes run type checking, unit and browser tests, rebuild assets and inspect the wheel.
+
+## Module boundaries
+
+- `cli.py` handles Typer, authentication and executable selection. Existing imports of `TeleLog` from `telelog.cli` still work.
+- `app.py` composes the Textual interface and owns the running session.
+- `commands/router.py` decides whether input selects a list entry, operates on a reader, sends text or invokes a command. Handlers return false for unrecognized commands. Keep the original text for templates, paths and escaped colons.
+- `settings.py` validates and persists changes. `settings_page.py` delivers local assets and renders sample messages. `frontend/src` contains the five React tabs.

@@ -79,7 +79,7 @@ def test_video_opens_without_full_download(monkeypatch):
         app = TeleLog(remote=remote)
         app.download_item = AsyncMock(return_value="test.mp4")
         launch = AsyncMock()
-        monkeypatch.setattr("telelog.cli.open_file", launch)
+        monkeypatch.setattr("telelog.app.open_file", launch)
         async with app.run_test():
             item = Attachment(4, "VIDEO", ".mp4")
             app.open_item(item)
