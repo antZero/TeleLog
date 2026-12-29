@@ -1,0 +1,14 @@
+.preview {
+  padding: 16px;
+  background: black;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 14px/1.6 monospace;
+  color: #c1c1c1;
+}
+.preview.classic {
+  background: #10161e;
+  color: #e6edf3;
+}

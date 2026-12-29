@@ -117,3 +117,44 @@ def test_theme_colors():
             assert Preferences.load().colors == {"terminal": {"post": "#34495e"}}
 
     asyncio.run(session())
+
+
+def test_settings_preview_uses_terminal_modes():
+    from datetime import datetime
+
+    from telelog.model import Message
+    from telelog.modes import DEFAULT_TEMPLATE, Mode, render
+
+    async def run():
+        app = TeleLog()
+        async with app.run_test(), ClientSession() as client:
+            url, token = (await app.settings_server.start()).split("#")
+            endpoint = url + "preview"
+            assert (await client.post(endpoint, json={})).status == 403
+            client.headers["Authorization"] = "Bearer " + token
+            body = {
+                "theme": "terminal",
+                "colors": {},
+                "template": DEFAULT_TEMPLATE,
+                "compact": False,
+            }
+            sample = Message(
+                datetime.fromisoformat("2026-12-25T12:03:21"),
+                "alex",
+                app.tr("web_build"),
+                id=1,
+            )
+            for mode in Mode:
+                response = await client.post(endpoint, json={**body, "mode": mode})
+                rows = await response.json()
+                assert (
+                    "".join(segment["text"] for segment in rows[0])
+                    == render(sample, "backend", mode).plain
+                )
+            for invalid in [
+                {"mode": "template", "template": "{unknown}"},
+                {"mode": "docker", "colors": {"post": "red"}},
+            ]:
+                assert (await client.post(endpoint, json=body | invalid)).status == 400
+
+    asyncio.run(run())

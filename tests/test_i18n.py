@@ -66,10 +66,11 @@ def test_language_switch():
 
 
 def test_settings_survive_in_place_update(monkeypatch, tmp_path):
-    from telelog import i18n, settings
+    from telelog import i18n, settings_page
 
-    (tmp_path / "settings.html").write_text("{{html:web_new_release_only}}")
-    monkeypatch.setattr(settings, "files", lambda package: tmp_path)
+    (tmp_path / "static").mkdir()
+    (tmp_path / "static" / "settings.js").write_text("new_release_only")
+    monkeypatch.setattr(settings_page, "files", lambda package: tmp_path)
     monkeypatch.setattr(i18n, "files", lambda package: tmp_path)
 
     async def run():
@@ -83,5 +84,7 @@ def test_settings_survive_in_place_update(monkeypatch, tmp_path):
                     page = await response.text()
                     assert f'<html lang="{language}">' in page
                     assert app.tr("web_appearance") in page
+                    script = await (await client.get(url + "static/settings.js")).text()
+                    assert script and "new_release_only" not in script
 
     asyncio.run(run())

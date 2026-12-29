@@ -376,3 +376,20 @@ Add `processName:telelog-python` to the **Proxy** section of your Throne routing
 ## Project
 
 [Roadmap (Russian)](ROADMAP.md) · [Development guidelines (Russian)](AGENTS.md) · [MIT license](LICENSE)
+
+## Developing the settings UI
+
+The wheel ships the local React bundle, styles and dependency notices. Running TeleLog requires neither Node.js nor an external web server. The preview uses the same Python renderer as the terminal and sends only sample formatting options to the loopback server.
+
+To change the UI, use Node.js 24, npm and uv. From the repository root run
+
+```sh
+cd frontend
+npm ci
+npm run build
+npm test
+npx playwright install chromium
+npm run e2e
+```
+
+The browser tests launch an isolated demo with a temporary home directory. Set `CHROMIUM_PATH` to use an existing Chromium executable. Commit the generated files under `src/telelog/static/` alongside the TypeScript changes. Restart TeleLog after rebuilding because each process keeps a matching copy of the assets and translations in memory.

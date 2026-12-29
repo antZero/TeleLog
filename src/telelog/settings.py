@@ -1,24 +1,18 @@
 """Loopback settings UI. Only the browser fragment carries the session token."""
 
 import asyncio
-import html
-import json
-import re
 import secrets
 import webbrowser
 from dataclasses import asdict
-from importlib.resources import files
 
 from aiohttp import web
 from textual.screen import ModalScreen
 
+from . import settings_page
 from .colors import PALETTES
 from .diagnostics import failure, journal
-from .i18n import LANGUAGES, error_text
+from .i18n import error_text
 from .shortcuts import ACTIONS, bindings
-
-# Keep the form in sync with the running Python code across in-place upgrades.
-SETTINGS_HTML = files("telelog").joinpath("settings.html").read_text(encoding="utf-8")
 
 
 def key_fields(mapping):
@@ -38,6 +32,8 @@ class SettingsServer:
         if not self.runner:
             site = web.Application(client_max_size=65536)
             site.router.add_get("/", self.page)
+            site.router.add_get("/static/{name}", settings_page.asset)
+            site.router.add_post("/preview", self.api)
             site.router.add_delete("/logs", self.api)
             site.router.add_get("/feeds", self.api)
             site.router.add_put("/feeds", self.api)
@@ -80,30 +76,7 @@ class SettingsServer:
         self.app.notify(self.app.tr("browser", url), timeout=30)
 
     async def page(self, request):
-        options = "".join(
-            f'<option value="{code}">{html.escape(name)}</option>'
-            for code, name in LANGUAGES.items()
-        )
-        template = SETTINGS_HTML.replace(
-            "{{language}}", self.app.prefs.language
-        ).replace("{{options}}", options)
-
-        def localize(match):
-            kind, key = match.groups()
-            value = self.app.tr(key)
-            if kind == "html":
-                return html.escape(value)
-            return json.dumps(value).replace("<", r"\u003c")
-
-        return web.Response(
-            text=re.sub(r"{{(html|js):((?:web_|log_)\w+)}}", localize, template),
-            content_type="text/html",
-            headers={
-                "Cache-Control": "no-store",
-                "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
-                "Referrer-Policy": "no-referrer",
-            },
-        )
+        return settings_page.page(self.app.prefs.language)
 
     def snapshot(self):
         data = asdict(self.app.prefs)
@@ -219,6 +192,8 @@ class SettingsServer:
         ):
             raise web.HTTPForbidden()
         self.touch()
+        if request.path == "/preview":
+            return await settings_page.preview(request, self.app.tr)
         if request.path == "/logs":
             try:
                 journal.clear()
