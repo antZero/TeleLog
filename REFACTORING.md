@@ -17,3 +17,12 @@ Run Ruff and pytest for Python changes. For browser changes run type checking, u
 - `app.py` composes the Textual interface and owns the running session.
 - `commands/router.py` decides whether input selects a list entry, operates on a reader, sends text or invokes a command. Handlers return false for unrecognized commands. Keep the original text for templates, paths and escaped colons.
 - `settings.py` validates and persists changes. `settings_page.py` delivers local assets and renders sample messages. `frontend/src` contains the five React tabs.
+- `transfers.py` manages temporary files, progress, stream fallback and cancellation for one session. The app supplies the worker and notification callbacks.
+- `navigation.py` stores the selected post, reader return point and expansion state. `sync.py` handles history pagination and serializes read receipts for each chat.
+- `ui/widgets.py` defines the terminal controls and CSS. `ui/presentation.py` formats lists, reader contents and feed labels without mutating source messages.
+- `preferences.py` maps feed options to the existing configuration keys. The general preferences form excludes feed settings and aliases.
+- `demo_data.py` creates fresh sample data for each instance of the client in `demo.py`.
+
+## Verification
+
+From the project root run `uv run ruff format --check`, `uv run ruff check` and `uv run pytest -q`. Follow the [browser development instructions](README.md#developing-the-settings-ui) to rebuild and test the frontend. Run `uv build --wheel` after rebuilding. Install the wheel into a fresh environment outside the repository to check that the packaged demo opens all five settings tabs.

@@ -40,6 +40,15 @@ from .startup import Start
 from .sync import HistoryLoader, ReadReceipts
 from .telegram import Telegram, UnsupportedReactions
 from .transfers import Transfers
+from .ui.presentation import display_posts, render_list, render_reader
+from .ui.widgets import (
+    APP_CSS,
+    MIN_SPLIT_WIDTH,
+    CommandInput,
+    History,
+    JumpToBottom,
+    Panes,
+)
 from .upload import UploadDialog
 
 try:
@@ -48,72 +57,8 @@ except PackageNotFoundError:
     VERSION = "unknown"
 
 
-class CommandInput(Input):
-    async def on_key(self, event):
-        name = self.app.shortcuts.get(event.key)
-        if not name or (self.value and event.key in ("left", "right")):
-            return
-        event.stop()
-        event.prevent_default()
-        if event.key == "left" and name == "browse" and self.app.reading is not None:
-            self.app.close_reader()
-            return
-        with timed("ui.action", action=name):
-            await self.app.run_action(ACTIONS[name][0])
-
-
-class JumpToBottom(Static):
-    DEFAULT_CSS = """
-    JumpToBottom { display: none; height: 1; text-align:center; color:#a4e9ef; background:#193347; }
-    Screen.quiet JumpToBottom {color:#b5aa95; background:#171717;}
-    """
-
-    def on_click(self):
-        self.app.action_bottom()
-
-
-class History(VerticalScroll, can_focus=False):
-    """Keep keyboard input in the command field while scrolling."""
-
-    def on_mouse_scroll_up(self):
-        if self.scroll_y <= 1 and not self.app.listing:
-            self.app.load_history(older=True)
-
-
-MIN_SPLIT_WIDTH = 90
-
-
-class Panes(Horizontal):
-    def on_resize(self, event):
-        if self.app.split != (
-            self.app.prefs.split and event.size.width >= MIN_SPLIT_WIDTH
-        ):
-            self.app.call_after_refresh(self.app.apply_panes)
-
-
 class TeleLog(App):
-    CSS = """
-    Screen { background: #10161e; }
-    #bar { background: #193347; color: #a4e9ef; padding: 0 1; }
-    #panes {height: 1fr;}
-    #history { width: 1fr; height: 1fr; padding: 1; scrollbar-gutter: stable; }
-    #hint { color: #99aebf; padding: 0 1; }
-    #command { height: 1; }
-    #reply { height: 1; padding: 0 1; text-wrap: nowrap; text-overflow: ellipsis; }
-    #prompt { width: 2; padding-left: 1; color: #929292; }
-    Input { width: 1fr; border: none; height: 1; background: #192633; }
-    Input:focus { border: none; }
-    Screen.quiet { background: #000000; color: #c1c1c1; background-tint: transparent; }
-    Screen.quiet #bar, Screen.quiet #hint { background: #000000; color: #929292; }
-    Screen.quiet Input, Screen.quiet Input:focus {
-        background: #000000; color: #c1c1c1; background-tint: transparent;
-    }
-    Screen.quiet Input > .input--placeholder { color: #818181; }
-    Screen.quiet #history {
-        scrollbar-background: #000000; scrollbar-color: #333333;
-        scrollbar-background-hover: #000000; scrollbar-color-hover: #555555;
-    }
-    """
+    CSS = APP_CSS
 
     def __init__(
         self,
@@ -1154,15 +1099,7 @@ class TeleLog(App):
         self.query_one("#bar", Static).update(
             self.tr("reader_title", title, post.time, index, len(rows))
         )
-        body = Text(post.display_body())
-        if post.reactions:
-            body.append("\n" + post.reaction_summary(), self.palette.accent)
-        if post.copies:
-            sources = "   ".join(
-                f"{i} · {self.label(item.source)}"
-                for i, item in enumerate((post, *post.copies), 1)
-            )
-            body = Text(f":source N   {sources}\n\n", self.palette.accent) + body
+        body = render_reader(post, self.label, self.palette)
         self.query_one("#messages", Static).update(body)
         self.query_one("#hint", Static).update(self.hint(self.tr("reader_hint")))
         if not stay:
@@ -1357,32 +1294,17 @@ class TeleLog(App):
             elif not self.query_one(Messages).blocks:
                 self.paint_chat()
             return
-        lines = Text(
-            self.tr("folder_header") if overview else self.tr("chat_header"),
-            style="dim",
+        lines = render_list(
+            rows,
+            overview=overview,
+            selection=self.selection,
+            numbers=self.numbers,
+            palette=self.palette,
+            width=self.size.width,
+            feed_count=lambda key: len(self.prefs.feeds.get(self.folder_id(key), {})),
+            heading=self.tr("folder_header" if overview else "chat_header"),
+            empty=self.tr("no_results") if self.last_query else empty,
         )
-        lines = Text.assemble(lines)
-        for index, (key, label, count) in enumerate(rows):
-            selected = index == self.selection
-            number = (
-                "≡" if isinstance(key, Feed) else key if overview else self.numbers[key]
-            )
-            line = Text(
-                f"{'›' if selected else ' '} {number:>3}  ", self.palette.accent
-            )
-            line.append(f"{count:>7}   ", self.palette.sender)
-            line.append(label, "bold" if count else "default")
-            if overview:
-                count_feeds = len(self.prefs.feeds.get(self.folder_id(key), {}))
-                if count_feeds:
-                    line.append(f"   ≡ {count_feeds}", self.palette.accent)
-            line.truncate(max(1, self.size.width - 5), overflow="ellipsis")
-            if selected:
-                line.stylize(f"bold on {self.palette.selection}")
-            lines.append(line)
-            lines.append("\n")
-        if not rows:
-            lines.append(self.tr("no_results") if self.last_query else empty, "dim")
         self.query_one("#bar", Static).update(f"{prefix}{header}   •   {len(rows)}")
         self.query_one("#messages", Static).update(lines)
         if reset:
@@ -1474,32 +1396,15 @@ class TeleLog(App):
                 self.remote.read_max.get(self.current, 0),
                 self.remote.unread[self.current],
             )
-        posts = []
-        for message in rows:
-            if (
-                alias
-                and not message.mine
-                and (
-                    str(message.sender_id) == self.chat_key(self.current)
-                    or message.sender == self.current.partition(" · ")[2]
-                )
-            ):
-                message = replace(message, sender=alias)
-            source = title
-            if message.source:
-                label = self.label(message.source)
-                source = label + (
-                    f" (+{len(message.copies)})" if message.copies else ""
-                )
-                sender = (
-                    source
-                    if message.sender == label
-                    else f"{source} · {message.sender}"
-                )
-                message = replace(message, sender=sender)
-            if message.reactions and not self.prefs.show_reactions:
-                message = replace(message, reactions=())
-            posts.append((message, source))
+        posts = display_posts(
+            rows,
+            title,
+            self.label,
+            alias=alias,
+            peer=self.chat_key(self.current) if alias else None,
+            chat=self.current,
+            show_reactions=self.prefs.show_reactions,
+        )
         width = max(4, view.scrollable_content_region.width or self.size.width - 4)
         selected = rows.index(self.post) if self.post in rows else len(rows) - 1
         divider = {}
