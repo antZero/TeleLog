@@ -114,6 +114,7 @@ class Attachment:
     message_id: int
     kind: str
     suffix: str
+    media_key: tuple[str, int] | None = None
 
 
 def group_posts(messages):

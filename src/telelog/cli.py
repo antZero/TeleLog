@@ -10,7 +10,7 @@ from datetime import datetime
 from getpass import getpass
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from typing import Annotated
 
 import typer
@@ -48,6 +48,9 @@ try:
     VERSION = version("telelog")
 except PackageNotFoundError:
     VERSION = "unknown"
+
+
+DOWNLOAD_IDLE_SECONDS = 60
 
 
 class CommandInput(Input):
@@ -245,18 +248,28 @@ class TeleLog(App):
             self.current, Feed
         ) and self.current.title in self.prefs.feed_dedup.get(self.current.folder, [])
 
-    def save_feeds(self, folder, feeds, receipts=None, dedup=None):
+    def media_dedup_enabled(self):
+        return isinstance(
+            self.current, Feed
+        ) and self.current.title in self.prefs.feed_media_dedup.get(
+            self.current.folder, []
+        )
+
+    def save_feeds(self, folder, feeds, receipts=None, dedup=None, media_dedup=None):
         created = [
             title for title in feeds if title not in self.prefs.feeds.get(folder, {})
         ]
         updated = self.prefs.feeds | {folder: feeds}
         validate_feeds(updated)
-        was_grouped = self.dedup_enabled()
+        was_grouped = self.dedup_enabled(), self.media_dedup_enabled()
         prefs = replace(
             self.prefs,
             feeds=updated,
             feed_receipts=update_options(
                 updated, folder, self.prefs.feed_receipts, receipts
+            ),
+            feed_media_dedup=update_options(
+                updated, folder, self.prefs.feed_media_dedup, media_dedup
             ),
             feed_dedup=update_options(updated, folder, self.prefs.feed_dedup, dedup),
         )
@@ -278,7 +291,10 @@ class TeleLog(App):
         if (
             isinstance(self.current, Feed)
             and self.current.folder == folder
-            and (members_changed or was_grouped != self.dedup_enabled())
+            and (
+                members_changed
+                or was_grouped != (self.dedup_enabled(), self.media_dedup_enabled())
+            )
         ):
             if members_changed:
                 self.post = self.reading = None
@@ -303,17 +319,20 @@ class TeleLog(App):
                 self.refresh_chats()
 
     def feed_command(self, args):
-        if len(args) == 2 and args[0] in ("read", "dedup") and args[1] in ("on", "off"):
+        if (
+            len(args) == 2
+            and args[0] in ("read", "dedup", "media")
+            and args[1] in ("on", "off")
+        ):
             if self.listing or not isinstance(self.current, Feed):
                 self.notify(self.tr("open_feed"))
                 return
             folder, title = self.current.folder, self.current.title
-            option = "receipts" if args[0] == "read" else "dedup"
-            settings = (
-                self.prefs.feed_receipts
-                if option == "receipts"
-                else self.prefs.feed_dedup
-            )
+            option, settings = {
+                "read": ("receipts", self.prefs.feed_receipts),
+                "dedup": ("dedup", self.prefs.feed_dedup),
+                "media": ("media_dedup", self.prefs.feed_media_dedup),
+            }[args[0]]
             enabled = set(settings.get(folder, []))
             if args[1] == "on":
                 enabled.add(title)
@@ -713,7 +732,11 @@ class TeleLog(App):
         indexed = {m.id: m for m in self.chats[name]}
         indexed.update({m.id: m for m in messages})
         self.chats[name] = sorted(indexed.values(), key=lambda m: m.id)
-        if self.showing(name) and self.dedup_enabled() and (self.post or self.reading):
+        if (
+            self.showing(name)
+            and (self.dedup_enabled() or self.media_dedup_enabled())
+            and (self.post or self.reading)
+        ):
             previous = self.reading
             self.refresh_group_selection()
             if (
@@ -997,7 +1020,10 @@ class TeleLog(App):
         if isinstance(self.current, Feed):
             with timed("feed.timeline"):
                 return timeline(
-                    self.chats, self.sources(self.current), self.dedup_enabled()
+                    self.chats,
+                    self.sources(self.current),
+                    self.dedup_enabled(),
+                    self.media_dedup_enabled(),
                 )
         return group_posts(self.chats.get(self.current, []))
 
@@ -1031,13 +1057,47 @@ class TeleLog(App):
             / f"{self.numbers[name]}-{item.message_id}-{int(preview)}{item.suffix}"
         )
         if not path.exists():
-            partial = path.with_suffix(".part")
-            if self.remote:
-                with timed("attachment.fetch", kind=item.kind, preview=preview):
-                    await self.remote.download(name, item, partial, preview, progress)
-            else:
-                demo_photo(partial, item.message_id)
-            partial.replace(path)
+            with NamedTemporaryFile(
+                dir=path.parent, suffix=".part", delete=False
+            ) as tmp:
+                partial = Path(tmp.name)
+            received = 0
+            try:
+                if self.remote:
+                    loop = asyncio.get_running_loop()
+                    async with asyncio.timeout(DOWNLOAD_IDLE_SECONDS) as timer:
+
+                        def advance(done, total):
+                            nonlocal received
+                            if done > received:
+                                if not received:
+                                    record(
+                                        "attachment.first_bytes",
+                                        kind=item.kind,
+                                        preview=preview,
+                                    )
+                                received = done
+                                timer.reschedule(loop.time() + DOWNLOAD_IDLE_SECONDS)
+                            if progress:
+                                progress(done, total)
+
+                        with timed("attachment.fetch", kind=item.kind, preview=preview):
+                            await self.remote.download(
+                                name, item, partial, preview, advance
+                            )
+                else:
+                    demo_photo(partial, item.message_id)
+                partial.replace(path)
+            except TimeoutError:
+                record(
+                    "attachment.timeout",
+                    level=logging.WARNING,
+                    kind=item.kind,
+                    received=received,
+                )
+                raise
+            finally:
+                partial.unlink(missing_ok=True)
         return path
 
     def action_preview(self, *, zoom=False):
@@ -1112,6 +1172,11 @@ class TeleLog(App):
                 self.update_transfer(self.tr("launch"))
                 await open_file(path)
                 record("attachment.handoff")
+            except asyncio.CancelledError:
+                record("attachment.cancelled")
+                raise
+            except TimeoutError:
+                self.notify(self.tr("download_timeout"), severity="warning", timeout=10)
             except (OSError, ValueError, RuntimeError, RPCError) as exc:
                 record(
                     "attachment.error",
@@ -1129,7 +1194,7 @@ class TeleLog(App):
                 self.opening = None
                 self.update_transfer("")
 
-        self.run_worker(launch(), group="external")
+        self.run_worker(launch, group="external")
 
     def action_external(self, *, stream=True):
         items = self.selected_items()
@@ -1965,6 +2030,14 @@ class TeleLog(App):
         if value == ":reply":
             event.input.value = ""
             self.action_reply()
+            return
+        if value == ":download cancel":
+            event.input.value = ""
+            if self.opening is not None:
+                self.workers.cancel_group(self, "external")
+                self.notify(self.tr("download_cancelled"))
+            else:
+                self.notify(self.tr("download_idle"))
             return
         if value == ":cancel" and not self.listing:
             event.input.value = ""

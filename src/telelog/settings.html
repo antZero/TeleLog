@@ -102,6 +102,7 @@ nav{flex-wrap:wrap}
 <label>{{html:web_feed}}<select id="feedChoice"></select></label>
 <label>{{html:web_name}}<input type="text" id="feedTitle" maxlength="80" placeholder="{{html:web_news}}"></label>
 <label><span>{{html:web_dedup}}<small>{{html:web_dedup_note}}</small></span><input type="checkbox" id="feedDedup"></label>
+<label><span>{{html:web_media_dedup}}<small>{{html:web_media_dedup_note}}</small></span><input type="checkbox" id="feedMediaDedup"></label>
 <label><span>{{html:web_read}}<small>{{html:web_read_note}}</small></span><input type="checkbox" id="feedReceipts"></label>
 <label>{{html:web_source_view}}<select id="sourceView"><option value="all">{{html:web_all_sources}}</option><option value="groups">{{html:web_group_sources}}</option></select></label>
 <label>{{html:web_search}}<input type="search" id="findChat" placeholder="{{html:web_chat}}"></label>
@@ -318,6 +319,7 @@ function selectFeed(){
  const title=el('feedChoice').value
  el('feedTitle').value=title
  el('feedDedup').checked=feedBase.dedup.includes(title)
+ el('feedMediaDedup').checked=feedBase.media_dedup.includes(title)
  el('feedReceipts').checked=feedBase.receipts.includes(title)
  el('deleteFeed').hidden=!title
  el('findChat').value=''
@@ -368,17 +370,20 @@ async function loadFeeds(save=false,remove=false){
   const feeds=new Map(Object.entries(feedBase.feeds))
   feeds.delete(old)
   const dedup=new Set(feedBase.dedup)
+  const media_dedup=new Set(feedBase.media_dedup)
   dedup.delete(old)
+  media_dedup.delete(old)
   const receipts=new Set(feedBase.receipts)
   receipts.delete(old)
   if(!remove){
    if(!title||feeds.has(title)) return statusText({{js:web_unique}},true)
    if(el("feedDedup").checked) dedup.add(title)
+   if(el("feedMediaDedup").checked) media_dedup.add(title)
    if(el("feedReceipts").checked) receipts.add(title)
    feeds.set(title,[...chosenSources])
   }
   opts.method='PUT'
-  opts.body=JSON.stringify({base:feedBase,feeds:Object.fromEntries(feeds),receipts:[...receipts],dedup:[...dedup]})
+  opts.body=JSON.stringify({base:feedBase,feeds:Object.fromEntries(feeds),receipts:[...receipts],dedup:[...dedup],media_dedup:[...media_dedup]})
  }
  el('save').textContent={{js:web_save_feed}}
  el('save').disabled=el('reload').disabled=el('feedPanel').inert=true

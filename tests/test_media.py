@@ -130,3 +130,41 @@ def test_transfer_progress(monkeypatch):
             launch.assert_awaited_once()
 
     asyncio.run(session())
+
+
+def test_stalled_download(monkeypatch):
+    from telelog.demo import Demo
+
+    async def session():
+        remote = Demo()
+        app = TeleLog(remote=remote)
+        launch = AsyncMock()
+        monkeypatch.setattr("telelog.cli.open_file", launch)
+
+        async def stall(name, item, path, preview, progress):
+            path.write_bytes(b"x")
+            progress(1, 10)
+            await asyncio.Event().wait()
+
+        async with app.run_test() as pilot:
+            app.switch("files")
+            await app.workers.wait_for_complete()
+            original = remote.download
+            monkeypatch.setattr(remote, "download", stall)
+            await pilot.press("ctrl+o")
+            assert app.opening and "10%" in app.transfer
+            app.query_one(Input).value = ":download cancel"
+            await pilot.press("enter")
+            await app.workers.wait_for_complete()
+            assert not app.opening and not app.transfer
+            monkeypatch.setattr("telelog.cli.DOWNLOAD_IDLE_SECONDS", 0.03)
+            await pilot.press("ctrl+o")
+            await app.workers.wait_for_complete()
+            assert not app.opening and not app.transfer
+            launch.assert_not_awaited()
+            monkeypatch.setattr(remote, "download", original)
+            await pilot.press("ctrl+o")
+            await app.workers.wait_for_complete()
+            launch.assert_awaited_once()
+
+    asyncio.run(session())

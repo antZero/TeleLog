@@ -36,6 +36,7 @@ class Preferences:
     show_reactions: bool = True
     colors: dict[str, dict[str, str]] = field(default_factory=dict)
     feed_dedup: dict[str, list[str]] = field(default_factory=dict)
+    feed_media_dedup: dict[str, list[str]] = field(default_factory=dict)
     feed_receipts: dict[str, list[str]] = field(default_factory=dict)
     feeds: dict[str, dict[str, list[str]]] = field(default_factory=dict)
     aliases: dict[str, str] = field(default_factory=dict)
@@ -93,6 +94,7 @@ class Preferences:
         validate_feeds(prefs.feeds)
         validate_feed_options(prefs.feeds, prefs.feed_receipts)
         validate_feed_options(prefs.feeds, prefs.feed_dedup)
+        validate_feed_options(prefs.feeds, prefs.feed_media_dedup)
         validate_colors(prefs.colors)
         bindings(prefs.shortcuts)
         prefs.mode = Mode(prefs.mode)

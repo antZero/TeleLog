@@ -107,3 +107,21 @@ def test_levels_rotation_and_disable():
     journal.clear()
     journal.record("skip", level=40)
     assert not journal.recent and not journal.target().exists()
+
+
+def test_gstreamer_window_closed():
+    async def run(extra=b"", code=0):
+        output = asyncio.StreamReader()
+        output.feed_data(
+            b" "
+            * 4080
+            + b"ERROR Output window was closed for http://localhost/secret\n"
+            b"ERROR debug information: gstximagesink.c\n" + extra
+        )
+        output.feed_eof()
+        proc = SimpleNamespace(stdout=output, wait=AsyncMock(return_value=code))
+        return await streaming.monitor(proc, "gst-play-1.0")
+
+    assert asyncio.run(run())
+    assert not asyncio.run(run(b"ERROR missing decoder"))
+    assert not asyncio.run(run(code=1))

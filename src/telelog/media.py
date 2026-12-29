@@ -29,12 +29,17 @@ FORMATS = {
 }
 
 
+def media_key(kind, media):
+    identifier = getattr(media, "id", None)
+    return (kind, identifier) if isinstance(identifier, int) and identifier else None
+
+
 def attachment(raw):
     if getattr(raw, "photo", None) and not getattr(raw, "web_preview", None):
-        return (Attachment(raw.id, "IMG", ".jpg"),)
+        return (Attachment(raw.id, "IMG", ".jpg", media_key("photo", raw.photo)),)
     if doc := getattr(raw, "document", None):
         kind, suffix = FORMATS.get(doc.mime_type, ("FILE", ""))
-        return (Attachment(raw.id, kind, suffix),)
+        return (Attachment(raw.id, kind, suffix, media_key("document", doc)),)
     return ()
 
 

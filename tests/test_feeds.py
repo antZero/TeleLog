@@ -284,3 +284,63 @@ def test_feed_dedup_reader_and_source():
             assert len(app.posts()) == 3 and not Preferences.load().feed_dedup
 
     asyncio.run(run())
+
+
+def test_media_duplicates():
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    from telelog.feeds import collapse_duplicates
+    from telelog.media import attachment
+
+    def video(msg, key):
+        return attachment(
+            SimpleNamespace(
+                id=msg, document=SimpleNamespace(id=key, mime_type="video/mp4")
+            )
+        )
+
+    photo = attachment(SimpleNamespace(id=2, photo=SimpleNamespace(id=44)))
+    first = Message(
+        datetime.now(UTC), "A", "news " * 20, 1, source="A", attachments=video(1, 42)
+    )
+    copy = replace(first, source="B", body="news\n" * 20, attachments=video(4, 42))
+    assert len(collapse_duplicates([first, copy])) == 2
+    for items in (photo, video(1, 42), photo + video(1, 42)):
+        assert (
+            len(
+                collapse_duplicates(
+                    [
+                        replace(first, attachments=items),
+                        replace(copy, attachments=items),
+                    ],
+                    media_dedup=True,
+                )
+            )
+            == 1
+        )
+    for items in (photo, video(4, 43), video(4, None), photo + video(4, 42), ()):
+        assert (
+            len(
+                collapse_duplicates(
+                    [first, replace(copy, attachments=items)], media_dedup=True
+                )
+            )
+            == 2
+        )
+
+    async def run():
+        app = TeleLog()
+        app.chats["backend"] = [first]
+        app.chats["alex"] = [copy]
+        async with app.run_test():
+            app.save_feeds(app.folder_key, {"News": ["demo:backend", "demo:alex"]})
+            app.feed_command(["open", "News"])
+            assert len(app.posts()) == 2
+            app.feed_command(["media", "on"])
+            assert len(app.posts()) == 1 and app.posts()[0].copies[0].id == copy.id
+            assert Preferences.load().feed_media_dedup == {"demo:0": ["News"]}
+            app.feed_command(["media", "off"])
+            assert len(app.posts()) == 2
+
+    asyncio.run(run())

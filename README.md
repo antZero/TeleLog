@@ -203,7 +203,9 @@ In the folder list, ≡ indicates the number of feeds. Feeds appear above regula
 
 ### Group repeated posts
 
-Enable **F12 → Feeds → Group duplicate posts** for an individual feed. This is off by default. TeleLog compares loaded text posts from different chats within 24 hours of the first publication. The text must match exactly after collapsing whitespace and contain at least 80 characters. Replies, albums and attachments stay separate.
+Enable **F12 → Feeds → Group duplicate posts** for an individual feed. This is off by default. TeleLog compares loaded text posts from different chats within 24 hours of the first publication. The text must match exactly after collapsing whitespace and contain at least 80 characters. Replies stay separate.
+
+Enable **Group duplicates with attachments** independently in the same tab or use `:feed media on` / `:feed media off`. This option defaults to off. The same caption length and time limits apply. All photos and videos must have matching Telegram media IDs in the same order. Reuploads with new IDs, unknown IDs and other file types stay separate. TeleLog does not download files for comparison.
 
 The first publication stays in the timeline. A label like `News (+2)` means two other chats posted the same text. Press **F9** to see the numbered sources, then use `:source 2` to open a particular copy. Unread totals and search results still cover all originals. If feed read receipts are enabled, opening a group marks messages only in the first source.
 
@@ -304,6 +306,8 @@ Select a post with ↑ or ↓. The feed shows short labels such as `[IMG]`, `[IM
 | Esc | Return to the previous view |
 
 Try the offline gallery with `uv run telelog --demo`, then type `:use coffee` and press F10. If your terminal intercepts F10, use `:preview` or rebind `preview` and `open`.
+
+Use `:download cancel` to stop the current external attachment request. File downloads time out after 60 seconds without new bytes. Retry with Ctrl+O. The log records the first bytes received and the byte count on timeout.
 
 Photo previews request a smaller Telegram image when available. Some previews require downloading the full image. When opening an original, the transfer status shows downloaded megabytes and a percentage when the total is known. For full downloads, the external app starts after the download finishes. Downloads are cached in a private temporary directory until normal exit. External opening uses xdg-open on Linux or open on macOS for supported images, audio, video, PDF and plain text. Only open files you trust.
 

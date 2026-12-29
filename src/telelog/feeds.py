@@ -59,19 +59,27 @@ def update_options(feeds, folder, previous, titles):
     return options
 
 
-def collapse_duplicates(posts):
+def collapse_duplicates(posts, dedup=True, media_dedup=False):
     """Keep the earliest post and at most one copy from each other source."""
     output = []
     groups = {}
     for post in posts:
-        if post.attachments or post.reply_to is not None or post.album:
+        media = tuple((item.kind, item.media_key) for item in post.attachments)
+        if media:
+            eligible = media_dedup and all(
+                kind in ("IMG", "VIDEO") and key for kind, key in media
+            )
+        else:
+            eligible = dedup and not post.album
+        if not eligible or post.reply_to is not None:
             output.append(post)
             continue
         text = " ".join(post.body.split())
         if len(text) < 80:
             output.append(post)
             continue
-        index = groups.get(text)
+        key = (text, media)
+        index = groups.get(key)
         if index is not None:
             first = output[index]
             if post.time - first.time <= timedelta(days=1) and all(
@@ -79,16 +87,20 @@ def collapse_duplicates(posts):
             ):
                 output[index] = replace(first, copies=(*first.copies, post))
                 continue
-        groups[text] = len(output)
+        groups[key] = len(output)
         output.append(post)
     return output
 
 
-def timeline(chats, sources, dedup=False):
+def timeline(chats, sources, dedup=False, media_dedup=False):
     posts = (
         replace(post, source=name)
         for name in sources
         for post in group_posts(chats[name])
     )
     ordered = sorted(posts, key=lambda post: post.time)
-    return collapse_duplicates(ordered) if dedup else ordered
+    return (
+        collapse_duplicates(ordered, dedup, media_dedup)
+        if dedup or media_dedup
+        else ordered
+    )

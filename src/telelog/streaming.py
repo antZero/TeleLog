@@ -138,13 +138,36 @@ class VideoStream:
 _monitors = set()
 
 
+async def player_lines(output):
+    # Progress uses carriage returns. Keep partial diagnostics across pipe reads.
+    pending = b""
+    while chunk := await output.read(4096):
+        *lines, pending = (pending + chunk.replace(b"\r", b"\n")).split(b"\n")
+        for line in lines:
+            yield line
+        if len(pending) > 16384:
+            yield pending
+            pending = b""
+    if pending:
+        yield pending
+
+
 async def monitor(proc, name):
     # Player output may contain the private stream URL. Only log known categories.
     started = time.monotonic()
     errors = set()
     if getattr(proc, "stdout", None) is not None:
-        while chunk := await proc.stdout.read(4096):
-            text = chunk.decode("utf-8", "replace").lower()
+        closed = False
+        async for line in player_lines(proc.stdout):
+            text = line.decode("utf-8", "replace").lower().strip()
+            if name == "gst-play-1.0":
+                if "output window was closed" in text:
+                    closed = True
+                    record("player.window_closed", player=name)
+                    continue
+                # gst-play also prefixes the following debug line with ERROR.
+                if closed and text.startswith("error debug information:"):
+                    continue
             for kind, terms in (
                 (
                     "decoder",
