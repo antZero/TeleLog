@@ -1,15 +1,23 @@
 import json
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from .colors import Scheme, legacy_scheme, validate_colors
-from .feeds import validate_feed_options, validate_feeds
+from .feeds import update_options, validate_feed_options, validate_feeds
 from .i18n import LANGUAGES, Label, translate
 from .modes import DEFAULT_TEMPLATE, Mode, template_parts
 from .privacy import MAX_DELAY, MODES
 from .shortcuts import bindings
 from .startup import Start, legacy_start
+
+# API option names map to the existing on-disk fields.
+FEED_OPTIONS = {
+    "receipts": "feed_receipts",
+    "dedup": "feed_dedup",
+    "media_dedup": "feed_media_dedup",
+}
+SEPARATE_FIELDS = ("aliases", "feeds", *FEED_OPTIONS.values())
 
 
 @dataclass
@@ -41,6 +49,23 @@ class Preferences:
     feeds: dict[str, dict[str, list[str]]] = field(default_factory=dict)
     aliases: dict[str, str] = field(default_factory=dict)
     shortcuts: dict[str, str] = field(default_factory=dict)
+
+    def feed_options(self, folder):
+        return {
+            key: getattr(self, field).get(folder, [])
+            for key, field in FEED_OPTIONS.items()
+        }
+
+    def with_feeds(self, folder, feeds, options):
+        updated = self.feeds | {folder: feeds}
+        validate_feeds(updated)
+        changes = {
+            field: update_options(
+                updated, folder, getattr(self, field), options.get(key)
+            )
+            for key, field in FEED_OPTIONS.items()
+        }
+        return replace(self, feeds=updated, **changes)
 
     def tr(self, key, *args):
         return translate(self.language, key, *args)
@@ -92,9 +117,8 @@ class Preferences:
         prefs.theme = Scheme(prefs.theme)
         prefs.start = Start(prefs.start)
         validate_feeds(prefs.feeds)
-        validate_feed_options(prefs.feeds, prefs.feed_receipts)
-        validate_feed_options(prefs.feeds, prefs.feed_dedup)
-        validate_feed_options(prefs.feeds, prefs.feed_media_dedup)
+        for name in FEED_OPTIONS.values():
+            validate_feed_options(prefs.feeds, getattr(prefs, name))
         validate_colors(prefs.colors)
         bindings(prefs.shortcuts)
         prefs.mode = Mode(prefs.mode)

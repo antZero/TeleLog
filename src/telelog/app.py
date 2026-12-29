@@ -22,7 +22,7 @@ from .commands.router import submit
 from .demo import Demo, DemoPreferences
 from .diagnostics import Diagnostics, failure, journal, record, timed
 from .editing import MessageDialog
-from .feeds import Feed, timeline, update_options, validate_feeds
+from .feeds import Feed, timeline
 from .history import Messages
 from .i18n import error_text
 from .media import Gallery
@@ -262,24 +262,12 @@ class TeleLog(App):
             self.current.folder, []
         )
 
-    def save_feeds(self, folder, feeds, receipts=None, dedup=None, media_dedup=None):
+    def save_feeds(self, folder, feeds, **options):
         created = [
             title for title in feeds if title not in self.prefs.feeds.get(folder, {})
         ]
-        updated = self.prefs.feeds | {folder: feeds}
-        validate_feeds(updated)
         was_grouped = self.dedup_enabled(), self.media_dedup_enabled()
-        prefs = replace(
-            self.prefs,
-            feeds=updated,
-            feed_receipts=update_options(
-                updated, folder, self.prefs.feed_receipts, receipts
-            ),
-            feed_media_dedup=update_options(
-                updated, folder, self.prefs.feed_media_dedup, media_dedup
-            ),
-            feed_dedup=update_options(updated, folder, self.prefs.feed_dedup, dedup),
-        )
+        prefs = self.prefs.with_feeds(folder, feeds, options)
         prefs.save()
         record("feed.saved", count=len(feeds))
         members_changed = isinstance(self.current, Feed) and (

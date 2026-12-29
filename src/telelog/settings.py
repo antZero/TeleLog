@@ -12,6 +12,7 @@ from . import settings_page
 from .colors import PALETTES
 from .diagnostics import failure, journal
 from .i18n import error_text
+from .preferences import FEED_OPTIONS, SEPARATE_FIELDS
 from .shortcuts import ACTIONS, bindings
 
 
@@ -80,13 +81,8 @@ class SettingsServer:
 
     def snapshot(self):
         data = asdict(self.app.prefs)
-        del (
-            data["aliases"],
-            data["feeds"],
-            data["feed_receipts"],
-            data["feed_dedup"],
-            data["feed_media_dedup"],
-        )
+        for field in SEPARATE_FIELDS:
+            del data[field]
         data.update(
             theme=self.app.scheme,
             mode=self.app.style_mode,
@@ -133,9 +129,7 @@ class SettingsServer:
                 title: [key for key in members if key in chats]
                 for title, members in feeds.items()
             },
-            "dedup": app.prefs.feed_dedup.get(folder, []),
-            "media_dedup": app.prefs.feed_media_dedup.get(folder, []),
-            "receipts": app.prefs.feed_receipts.get(folder, []),
+            **app.prefs.feed_options(folder),
         }
 
     async def feed_api(self, request):
@@ -169,9 +163,7 @@ class SettingsServer:
                 self.app.save_feeds(
                     current["folder"],
                     feeds,
-                    data.get("receipts"),
-                    data.get("dedup"),
-                    data.get("media_dedup"),
+                    **{key: data.get(key) for key in FEED_OPTIONS},
                 )
             except (TypeError, ValueError, KeyError) as exc:
                 raise web.HTTPBadRequest(text=error_text(exc, self.app.tr)) from exc
@@ -221,12 +213,10 @@ class SettingsServer:
                     or data["shortcuts"].keys() != ACTIONS.keys()
                 ):
                     raise ValueError(self.app.tr("incomplete"))
-                prefs = type(self.app.prefs).from_dict(data)
-                prefs.feeds = self.app.prefs.feeds
-                prefs.feed_receipts = self.app.prefs.feed_receipts
-                prefs.feed_dedup = self.app.prefs.feed_dedup
-                prefs.feed_media_dedup = self.app.prefs.feed_media_dedup
-                prefs.aliases = self.app.prefs.aliases
+                separate = {
+                    key: getattr(self.app.prefs, key) for key in SEPARATE_FIELDS
+                }
+                prefs = type(self.app.prefs).from_dict(data | separate)
                 scheme, mode, compact = prefs.theme, prefs.mode, prefs.compact
                 if scheme == self.app.scheme:
                     prefs.theme = self.app.prefs.theme

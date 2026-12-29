@@ -19,12 +19,8 @@ def feed_command(app: TeleLog, args: list[str]):
             app.notify(app.tr("open_feed"))
             return
         folder, title = app.current.folder, app.current.title
-        option, settings = {
-            "read": ("receipts", app.prefs.feed_receipts),
-            "dedup": ("dedup", app.prefs.feed_dedup),
-            "media": ("media_dedup", app.prefs.feed_media_dedup),
-        }[args[0]]
-        enabled = set(settings.get(folder, []))
+        option = {"read": "receipts", "dedup": "dedup", "media": "media_dedup"}[args[0]]
+        enabled = set(app.prefs.feed_options(folder)[option])
         if args[1] == "on":
             enabled.add(title)
         else:

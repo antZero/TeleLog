@@ -344,3 +344,14 @@ def test_media_duplicates():
             assert len(app.posts()) == 2
 
     asyncio.run(run())
+
+
+def test_feed_options_keep_other_folders_and_prune_deleted_titles():
+    original = Preferences().with_feeds(
+        "a", {"news": ["1"]}, {"dedup": ["news"], "media_dedup": ["news"]}
+    )
+    updated = original.with_feeds("b", {"news": ["2"]}, {"receipts": ["news"]})
+    result = updated.with_feeds("a", {}, {})
+    assert original.feeds == {"a": {"news": ["1"]}}
+    assert not result.feed_dedup and not result.feed_media_dedup
+    assert result.feed_receipts == {"b": ["news"]}
