@@ -118,11 +118,7 @@ def contextual(app: TeleLog, value: str, field: Input) -> bool:
         return True
     if value == ":download cancel":
         field.value = ""
-        if app.opening is not None:
-            app.workers.cancel_group(app, "external")
-            app.notify(app.tr("download_cancelled"))
-        else:
-            app.notify(app.tr("download_idle"))
+        app.transfers.cancel()
         return True
     if value == ":cancel" and not app.listing:
         field.value = ""

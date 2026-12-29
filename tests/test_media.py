@@ -33,7 +33,7 @@ def test_gallery(monkeypatch):
     launch = AsyncMock()
     zoom = AsyncMock(side_effect=[11, 0, 11, 0])
     monkeypatch.setattr("telelog.media.photo_window", zoom)
-    monkeypatch.setattr("telelog.app.open_file", launch)
+    monkeypatch.setattr("telelog.transfers.open_file", launch)
 
     async def session():
         app = TeleLog()
@@ -41,7 +41,7 @@ def test_gallery(monkeypatch):
             app.switch("coffee")
             field = app.query_one(Input)
             field.value = "черновик"
-            assert app.media_temp is None
+            assert app.transfers.media_temp is None
             await pilot.press("f10")
             await app.workers.wait_for_complete()
             assert isinstance(app.screen, Gallery)
@@ -113,8 +113,10 @@ def test_transfer_progress(monkeypatch):
             return "test.mp4"
 
         launch = AsyncMock()
-        monkeypatch.setattr("telelog.app.open_file", launch)
-        monkeypatch.setattr(app, "download_item", AsyncMock(side_effect=download))
+        monkeypatch.setattr("telelog.transfers.open_file", launch)
+        monkeypatch.setattr(
+            app.transfers, "download_item", AsyncMock(side_effect=download)
+        )
         async with app.run_test() as pilot:
             app.switch("coffee")
 
@@ -123,7 +125,7 @@ def test_transfer_progress(monkeypatch):
             await pilot.press("ctrl+o", "ctrl+o")
             widget = app.query_one("#transfer", Static)
             assert widget.display and "50%" in widget.content
-            assert app.download_item.await_count == 1
+            assert app.transfers.download_item.await_count == 1
             finish.set()
             await app.workers.wait_for_complete()
             assert not widget.display
@@ -139,7 +141,7 @@ def test_stalled_download(monkeypatch):
         remote = Demo()
         app = TeleLog(remote=remote)
         launch = AsyncMock()
-        monkeypatch.setattr("telelog.app.open_file", launch)
+        monkeypatch.setattr("telelog.transfers.open_file", launch)
 
         async def stall(name, item, path, preview, progress):
             path.write_bytes(b"x")
@@ -152,15 +154,15 @@ def test_stalled_download(monkeypatch):
             original = remote.download
             monkeypatch.setattr(remote, "download", stall)
             await pilot.press("ctrl+o")
-            assert app.opening and "10%" in app.transfer
+            assert app.transfers.opening and "10%" in app.transfer
             app.query_one(Input).value = ":download cancel"
             await pilot.press("enter")
             await app.workers.wait_for_complete()
-            assert not app.opening and not app.transfer
-            monkeypatch.setattr("telelog.app.DOWNLOAD_IDLE_SECONDS", 0.03)
+            assert not app.transfers.opening and not app.transfer
+            monkeypatch.setattr("telelog.transfers.DOWNLOAD_IDLE_SECONDS", 0.03)
             await pilot.press("ctrl+o")
             await app.workers.wait_for_complete()
-            assert not app.opening and not app.transfer
+            assert not app.transfers.opening and not app.transfer
             launch.assert_not_awaited()
             monkeypatch.setattr(remote, "download", original)
             await pilot.press("ctrl+o")

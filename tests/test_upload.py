@@ -38,7 +38,7 @@ def test_demo_upload(tmp_path):
             assert draft.value == "unsent" and not app.replies
             assert row.attachments[0].kind == "FILE"
             path.unlink()
-            dest = await app.download_item("saved", row.attachments[0], False)
+            dest = await app.transfers.download_item("saved", row.attachments[0], False)
             assert dest.read_text() == "demo"
             snapshot = demo.uploads["saved", row.id]
         assert not snapshot.exists()

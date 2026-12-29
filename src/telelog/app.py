@@ -7,8 +7,6 @@ import sys
 from bisect import bisect_right
 from dataclasses import replace
 from importlib.metadata import PackageNotFoundError, version
-from pathlib import Path
-from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 from rich.text import Text
 from telethon.errors import RPCError
@@ -28,7 +26,7 @@ from .editing import MessageDialog
 from .feeds import Feed, timeline, update_options, validate_feeds
 from .history import Messages
 from .i18n import error_text
-from .media import Gallery, demo_photo, open_file
+from .media import Gallery
 from .model import demo_chats, group_posts
 from .modes import Mode
 from .preferences import Preferences
@@ -40,15 +38,13 @@ from .shortcuts import ACTIONS, bindings, key_label
 from .sidebar import Sidebar
 from .startup import Start
 from .telegram import Telegram, UnsupportedReactions
+from .transfers import Transfers
 from .upload import UploadDialog
 
 try:
     VERSION = version("telelog")
 except PackageNotFoundError:
     VERSION = "unknown"
-
-
-DOWNLOAD_IDLE_SECONDS = 60
 
 
 class CommandInput(Input):
@@ -137,9 +133,7 @@ class TeleLog(App):
         )
         self.scheme = scheme or self.prefs.theme
         self.settings_server = SettingsServer(self)
-        self.media_temp = None
         self.transfer = ""
-        self.opening = None
         self.remote = remote
         if remote:
             remote.translate = self.tr
@@ -157,6 +151,14 @@ class TeleLog(App):
         self.feed_limit = asyncio.Semaphore(4)
         self.chat_by_key = {self.chat_key(name): name for name in self.chats}
         self.numbers = {name: str(i) for i, name in enumerate(self.chats)}
+        self.transfers = Transfers(
+            remote,
+            self.numbers,
+            tr=self.tr,
+            notify=self.notify,
+            display=self.update_transfer,
+            start=lambda launch: self.run_worker(launch, group="external"),
+        )
         self.loaded = set()
         self.stale = set()
         self.loading = set()
@@ -641,8 +643,7 @@ class TeleLog(App):
             await self.remote.stop_video()
             if self.remote.upload_dir:
                 self.remote.upload_dir.cleanup()
-        if self.media_temp:
-            self.media_temp.cleanup()
+        self.transfers.close()
         if self.remote and hasattr(self, "listener"):
             self.remote.client.on_reconnected = None
             for handler in self.listener:
@@ -972,65 +973,6 @@ class TeleLog(App):
                 widget.update(text)
                 widget.display = bool(text)
 
-    def download_progress(self, done, total):
-        progress = self.tr("size", done / 1000000.0)
-        if total:
-            progress = self.tr(
-                "progress", done * 100 // total, done / 1000000.0, total / 1000000.0
-            )
-        self.update_transfer(self.tr("download", progress))
-
-    async def download_item(self, name, item, preview, progress=None):
-        if self.media_temp is None:
-            self.media_temp = TemporaryDirectory(prefix="telelog-")
-        path = (
-            Path(self.media_temp.name)
-            / f"{self.numbers[name]}-{item.message_id}-{int(preview)}{item.suffix}"
-        )
-        if not path.exists():
-            with NamedTemporaryFile(
-                dir=path.parent, suffix=".part", delete=False
-            ) as tmp:
-                partial = Path(tmp.name)
-            received = 0
-            try:
-                if self.remote:
-                    loop = asyncio.get_running_loop()
-                    async with asyncio.timeout(DOWNLOAD_IDLE_SECONDS) as timer:
-
-                        def advance(done, total):
-                            nonlocal received
-                            if done > received:
-                                if not received:
-                                    record(
-                                        "attachment.first_bytes",
-                                        kind=item.kind,
-                                        preview=preview,
-                                    )
-                                received = done
-                                timer.reschedule(loop.time() + DOWNLOAD_IDLE_SECONDS)
-                            if progress:
-                                progress(done, total)
-
-                        with timed("attachment.fetch", kind=item.kind, preview=preview):
-                            await self.remote.download(
-                                name, item, partial, preview, advance
-                            )
-                else:
-                    demo_photo(partial, item.message_id)
-                partial.replace(path)
-            except TimeoutError:
-                record(
-                    "attachment.timeout",
-                    level=logging.WARNING,
-                    kind=item.kind,
-                    received=received,
-                )
-                raise
-            finally:
-                partial.unlink(missing_ok=True)
-        return path
-
     def action_preview(self, *, zoom=False):
         record("attachment.preview")
         items = self.selected_items()
@@ -1040,7 +982,7 @@ class TeleLog(App):
         name = (self.reading or self.post or self.posts()[-1]).source or self.current
 
         async def download(item, preview):
-            return await self.download_item(name, item, preview)
+            return await self.transfers.download_item(name, item, preview)
 
         def restore(_):
             self.sync_panes()
@@ -1051,81 +993,10 @@ class TeleLog(App):
         self.push_screen(Gallery(items, download, name, zoom=zoom), restore)
 
     def open_item(self, item, *, stream=True, source=None):
-        record("attachment.open", kind=item.kind, stream=stream)
-        if not item.suffix:
-            record("attachment.unsupported", level=logging.WARNING)
-            self.notify(self.tr("unsupported"), severity="warning")
-            return
         name = source or self.current
         if isinstance(name, Feed):
             name = (self.reading or self.post or self.posts()[-1]).source
-
-        if self.opening is not None:
-            record("attachment.busy", level=logging.WARNING)
-            self.notify(
-                self.tr("downloading")
-                if self.opening == (name, item)
-                else self.tr("busy")
-            )
-            return
-        self.opening = (name, item)
-        self.update_transfer(self.tr("download_start"))
-
-        async def launch():
-            failed = False
-            try:
-                if stream and item.kind == "VIDEO" and self.remote:
-                    self.update_transfer(self.tr("stream_start"))
-
-                    def report_error():
-                        nonlocal failed
-                        failed = True
-                        record("stream.failed", level=logging.ERROR)
-                        self.notify(
-                            self.tr("stream_error"),
-                            severity="warning",
-                            timeout=12,
-                        )
-
-                    if await self.remote.stream_video(name, item, report_error):
-                        if not failed:
-                            record("stream.handoff")
-                            self.notify(self.tr("stream_handoff"), timeout=4)
-                        return
-                    record("stream.fallback", level=logging.WARNING)
-                    self.notify(self.tr("no_player"))
-                record("attachment.download")
-                self.update_transfer(self.tr("download_start"))
-                path = await self.download_item(
-                    name, item, False, self.download_progress
-                )
-                record("attachment.ready")
-                self.update_transfer(self.tr("launch"))
-                await open_file(path)
-                record("attachment.handoff")
-            except asyncio.CancelledError:
-                record("attachment.cancelled")
-                raise
-            except TimeoutError:
-                self.notify(self.tr("download_timeout"), severity="warning", timeout=10)
-            except (OSError, ValueError, RuntimeError, RPCError) as exc:
-                record(
-                    "attachment.error",
-                    level=logging.ERROR,
-                    error=type(exc).__name__,
-                    errno=getattr(exc, "errno", None),
-                )
-                self.notify(
-                    self.tr("transfer_error", self.transfer, type(exc).__name__)
-                    + " · :logs",
-                    severity="error",
-                    timeout=12,
-                )
-            finally:
-                self.opening = None
-                self.update_transfer("")
-
-        self.run_worker(launch, group="external")
+        self.transfers.open(name, item, stream=stream)
 
     def action_external(self, *, stream=True):
         items = self.selected_items()

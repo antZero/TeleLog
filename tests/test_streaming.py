@@ -77,15 +77,15 @@ def test_video_opens_without_full_download(monkeypatch):
         remote.history = AsyncMock(return_value=[])
         remote.stream_video = AsyncMock(return_value=True)
         app = TeleLog(remote=remote)
-        app.download_item = AsyncMock(return_value="test.mp4")
+        app.transfers.download_item = AsyncMock(return_value="test.mp4")
         launch = AsyncMock()
-        monkeypatch.setattr("telelog.app.open_file", launch)
+        monkeypatch.setattr("telelog.transfers.open_file", launch)
         async with app.run_test():
             item = Attachment(4, "VIDEO", ".mp4")
             app.open_item(item)
             await app.workers.wait_for_complete()
             remote.stream_video.assert_awaited_once()
-            app.download_item.assert_not_called()
+            app.transfers.download_item.assert_not_called()
             remote.stream_video.return_value = False
             app.open_item(item)
             await app.workers.wait_for_complete()
