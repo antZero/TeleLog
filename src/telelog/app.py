@@ -1,4 +1,3 @@
-import asyncio
 import logging
 import os
 import shutil
@@ -38,6 +37,7 @@ from .settings import SettingsServer
 from .shortcuts import ACTIONS, bindings, key_label
 from .sidebar import Sidebar
 from .startup import Start
+from .sync import HistoryLoader, ReadReceipts
 from .telegram import Telegram, UnsupportedReactions
 from .transfers import Transfers
 from .upload import UploadDialog
@@ -149,7 +149,6 @@ class TeleLog(App):
             ]
         )
         self.folder = 0
-        self.feed_limit = asyncio.Semaphore(4)
         self.chat_by_key = {self.chat_key(name): name for name in self.chats}
         self.numbers = {name: str(i) for i, name in enumerate(self.chats)}
         self.transfers = Transfers(
@@ -160,11 +159,8 @@ class TeleLog(App):
             display=self.update_transfer,
             start=lambda launch: self.run_worker(launch, group="external"),
         )
-        self.loaded = set()
-        self.stale = set()
-        self.loading = set()
-        self.exhausted = set()
-        self.acknowledging = {}
+        self.history_loader = HistoryLoader(remote, self.chats, self.numbers)
+        self.receipts = ReadReceipts(remote, self.chats)
         self.position = ReadingPosition()
         self.boundary = None
         self.split = False
@@ -686,8 +682,7 @@ class TeleLog(App):
             try:
                 with timed("folder.refresh"):
                     await self.remote.refresh_counts(self.read_update)
-                self.stale.update(self.loaded)
-                self.exhausted.clear()
+                self.history_loader.invalidate()
                 if not self.listing and self.at_end():
                     self.load_history()
             except (OSError, ValueError, RuntimeError, RPCError):
@@ -696,11 +691,10 @@ class TeleLog(App):
         self.run_worker(sync(), group="reconnect", exclusive=True)
 
     def read_update(self, name, max_id, count):
-        record("chat.read_update", level=logging.DEBUG, remaining=count)
-        if max_id < self.remote.read_max.get(name, 0):
-            return
-        self.remote.read_max[name] = max_id
-        self.remote.unread[name] = count
+        if self.receipts.update(name, max_id, count):
+            self.refresh_counts(name)
+
+    def refresh_counts(self, name):
         self.refresh_sidebar()
         if self.listing == "chats" and name in self.folders[self.folder][1]:
             self.refresh_chats()
@@ -723,44 +717,29 @@ class TeleLog(App):
             not self.remote
             or self.listing
             or name == "saved"
-            or name not in self.loaded
+            or name not in self.history_loader.loaded
             or not self.chats[name]
             or not self.remote.unread.get(name)
         ):
             return
-        if name in self.stale:
+        if name in self.history_loader.stale:
             self.load_history()
             return
         if limit is None:
             limit = self.chats[name][-1].id
-        if limit <= self.remote.read_max.get(name, 0):
+        if not self.receipts.queue(name, limit):
             return
-        # Serialize read receipts per source while the reader moves between posts.
-        if name in self.acknowledging:
-            self.acknowledging[name] = max(limit, self.acknowledging[name])
-            return
-        self.acknowledging[name] = limit
 
         async def send():
             try:
-                while self.acknowledging[name] > self.remote.read_max.get(name, 0):
-                    target = self.acknowledging[name]
-                    with timed("chat.acknowledge"):
-                        await self.remote.acknowledge(name, target)
-                    if self.remote.read_max.get(name, 0) < target:
-                        remaining = sum(
-                            m.id > target and not m.mine for m in self.chats[name]
-                        )
-                        self.read_update(name, target, remaining)
+                await self.receipts.flush(name, self.refresh_counts)
             except (OSError, ValueError, RuntimeError, RPCError):
                 self.notify(self.tr("read_error"), severity="warning")
                 return
-            finally:
-                self.acknowledging.pop(name, None)
             if name == self.current and self.at_end():
                 self.acknowledge()
 
-        self.run_worker(send())
+        self.run_worker(send)
 
     def at_end(self):
         if (
@@ -836,14 +815,10 @@ class TeleLog(App):
                 return
             sources = self.sources(self.current)
             if older:
-                pending = [n for n in sources if n not in self.exhausted]
-                if not pending:
+                sources = self.history_loader.older_sources(sources)
+                if not sources:
                     self.notify(self.tr("no_more"))
                     return
-                if all(self.chats[n] for n in pending):
-                    latest = max(self.chats[n][0].time for n in pending)
-                    pending = [n for n in pending if self.chats[n][0].time == latest]
-                sources = pending
             for name in sources:
                 self.load_source(name, older)
         else:
@@ -855,55 +830,34 @@ class TeleLog(App):
             or not self.remote
             or self.listing
             or not name
-            or name in self.loading
+            or name in self.history_loader.loading
         ):
             return
-        if not older and name in self.loaded and name not in self.stale:
+        if (
+            not older
+            and name in self.history_loader.loaded
+            and name not in self.history_loader.stale
+        ):
             self.acknowledge()
             return
-        if older and name in self.exhausted:
+        offset = self.history_loader.reserve(name, older)
+        if offset is None:
             return
-        offset = (
-            self.chats[name][0].id
-            if older and name in self.loaded and self.chats[name]
-            else 0
-        )
-        self.loading.add(name)
 
         async def fetch():
             try:
-                async with self.feed_limit:
-                    with timed(
-                        "chat.history", older=older, index=self.numbers.get(name)
-                    ):
-                        rows = await self.remote.history(name, offset)
-                    record("chat.loaded", level=logging.DEBUG, count=len(rows))
+                loaded = await self.history_loader.fetch(
+                    name, offset, older, self.merge
+                )
             except (OSError, ValueError, RuntimeError, RPCError) as exc:
                 self.notify(
-                    self.tr("history_error", type(exc).__name__),
-                    severity="warning",
+                    self.tr("history_error", type(exc).__name__), severity="warning"
                 )
                 return
-            finally:
-                self.loading.discard(name)
-            if not rows:
-                self.exhausted.add(name)
-            if offset and not any(m.id < offset for m in rows):
-                self.exhausted.add(name)
+            if not loaded:
                 if name == self.current and not self.listing:
                     self.notify(self.tr("no_more"))
                 return
-            if (
-                not offset
-                and rows
-                and self.chats[name]
-                and self.chats[name][-1].id < min(m.id for m in rows)
-            ):
-                self.chats[name].clear()
-            self.merge(name, rows)
-            self.loaded.add(name)
-            if not offset:
-                self.stale.discard(name)
             if (
                 self.split
                 and self.listing
@@ -928,7 +882,7 @@ class TeleLog(App):
 
         if not offset:
             self.query_one("#hint", Static).update(self.tr("loading_history"))
-        self.run_worker(fetch())
+        self.run_worker(fetch)
 
     def action_folder(self, step):
         self.folder = (self.folder + step) % len(self.folders)
@@ -1193,7 +1147,7 @@ class TeleLog(App):
             self.close_reader()
             return
         rows = self.posts()
-        if not rows or self.current in self.loading:
+        if not rows or self.current in self.history_loader.loading:
             return
         self.position.open_reader(rows, self.query_one(History).scroll_y)
         self.draw_reader()
