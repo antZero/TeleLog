@@ -29,6 +29,7 @@ from .i18n import error_text
 from .media import Gallery
 from .model import demo_chats, group_posts
 from .modes import Mode
+from .navigation import ReadingPosition
 from .preferences import Preferences
 from .privacy import Privacy
 from .reactions import ReactionPicker
@@ -164,7 +165,7 @@ class TeleLog(App):
         self.loading = set()
         self.exhausted = set()
         self.acknowledging = {}
-        self.reading = None
+        self.position = ReadingPosition()
         self.boundary = None
         self.split = False
         self.listing = False
@@ -181,8 +182,18 @@ class TeleLog(App):
         self.replies = {}
         self.reacting = set()
         self.compact = self.prefs.compact and self.prefs.remember
-        self.post = None
-        self.expanded = False
+
+    @property
+    def post(self):
+        return self.position.post
+
+    @property
+    def reading(self):
+        return self.position.reading
+
+    @property
+    def expanded(self):
+        return self.position.expanded
 
     def tr(self, key, *args):
         return self.prefs.tr(key, *args)
@@ -297,10 +308,9 @@ class TeleLog(App):
             )
         ):
             if members_changed:
-                self.post = self.reading = None
-                self.expanded = False
+                self.position.reset()
             else:
-                self.refresh_group_selection()
+                self.position.regroup(self.posts())
             if not self.listing:
                 if self.reading:
                     self.draw_reader()
@@ -444,7 +454,7 @@ class TeleLog(App):
         self.scheme = scheme
         self.shortcuts = bindings(prefs.shortcuts)
         if (mode, compact) != (self.style_mode, self.compact):
-            self.expanded = False
+            self.position.expanded = False
         self.style_mode, self.compact = mode, compact
         self.apply_scheme()
         self.update_reply()
@@ -649,17 +659,6 @@ class TeleLog(App):
             for handler in self.listener:
                 self.remote.client.remove_event_handler(handler)
 
-    def refresh_group_selection(self):
-        rows = self.posts()
-        for attr in ("post", "reading", "feed_post"):
-            old = getattr(self, attr, None)
-            if old and old.source:
-                match = next(
-                    (row for row in rows if old == row or old in row.copies), None
-                )
-                if match:
-                    setattr(self, attr, match)
-
     def merge(self, name, messages):
         indexed = {m.id: m for m in self.chats[name]}
         indexed.update({m.id: m for m in messages})
@@ -670,7 +669,7 @@ class TeleLog(App):
             and (self.post or self.reading)
         ):
             previous = self.reading
-            self.refresh_group_selection()
+            self.position.regroup(self.posts())
             if (
                 previous
                 and (previous != self.reading or previous.copies != self.reading.copies)
@@ -678,17 +677,7 @@ class TeleLog(App):
             ):
                 self.draw_reader(stay=True)
         if self.showing(name) and any(m.album for m in messages):
-            albums = {
-                m.album: m for m in self.posts() if m.album and m.source in (None, name)
-            }
-            for attr in ("post", "reading", "feed_post"):
-                previous = getattr(self, attr, None)
-                if (
-                    previous
-                    and previous.source in (None, name)
-                    and previous.album in albums
-                ):
-                    setattr(self, attr, albums[previous.album])
+            self.position.refresh_albums(name, self.posts())
 
     def reconnect(self):
         record("auth.reconnected")
@@ -825,7 +814,7 @@ class TeleLog(App):
                 return
             follow = self.at_end()
             if follow:
-                self.post = None
+                self.position.post = None
             elif not message.mine:
                 jump = self.query_one(JumpToBottom)
                 jump.update(self.tr("jump_new", self.key("bottom")))
@@ -1117,8 +1106,7 @@ class TeleLog(App):
                 return
             self.merge(name, [sent])
             self.replies.pop(name, None)
-            self.reading = self.post = None
-            self.expanded = False
+            self.position.reset()
             self.redraw_chat()
             self.notify(self.tr("upload_sent"))
 
@@ -1173,14 +1161,7 @@ class TeleLog(App):
                 else:
                     self.replies[name] = updated
             if self.current == name:
-                for attr in ("post", "reading", "feed_post"):
-                    selected = getattr(self, attr, None)
-                    if selected and selected.id == message_id:
-                        setattr(self, attr, updated)
-                if updated is None:
-                    self.expanded = False
-                    if self.post is None and index < len(messages):
-                        self.post = messages[index]
+                self.position.edited(message_id, updated, messages, index)
             return
 
     def action_reply(self):
@@ -1214,9 +1195,7 @@ class TeleLog(App):
         rows = self.posts()
         if not rows or self.current in self.loading:
             return
-        self.feed_y = self.query_one(History).scroll_y
-        self.reading = self.post if self.post in rows else rows[-1]
-        self.feed_post = self.reading
+        self.position.open_reader(rows, self.query_one(History).scroll_y)
         self.draw_reader()
         self.acknowledge_feed_post(self.reading)
 
@@ -1229,7 +1208,7 @@ class TeleLog(App):
             else self.alias(self.current) or self.current
         )
         index = rows.index(post) + 1
-        self.reading = post = rows[index - 1]
+        self.position.reading = post = rows[index - 1]
         self.query_one("#bar", Static).update(
             self.tr("reader_title", title, post.time, index, len(rows))
         )
@@ -1248,13 +1227,9 @@ class TeleLog(App):
             self.query_one(History).scroll_home(animate=False)
 
     def close_reader(self):
-        self.reading = None
-        if self.post is None and self.posts()[-1] != self.feed_post:
-            self.post = self.feed_post
+        y = self.position.close_reader(self.posts())
         self.redraw_chat(stay=True)
-        self.call_after_refresh(
-            self.query_one(History).scroll_to, y=self.feed_y, animate=False
-        )
+        self.call_after_refresh(self.query_one(History).scroll_to, y=y, animate=False)
 
     def action_close_list(self):
         self.query_one(Input).focus()
@@ -1292,7 +1267,7 @@ class TeleLog(App):
         if self.prefs.remember:
             self.prefs.compact = self.compact
             self.persist()
-        self.expanded = False
+        self.position.expanded = False
         if self.post is None:
             self.redraw_chat()
         else:
@@ -1303,13 +1278,9 @@ class TeleLog(App):
             return
         rows = self.posts()
         if self.compact_view and rows:
-            self.expanded = not self.expanded
-            if self.post is None:
-                self.post = rows[-1]
+            self.position.toggle(rows[-1])
             if self.expanded:
                 self.acknowledge_feed_post(self.post)
-            if not self.expanded and self.post == rows[-1]:
-                self.post = None
             self.redraw_chat()
 
     def resize_history(self):
@@ -1326,9 +1297,7 @@ class TeleLog(App):
         rows = messages.rows
         if self.reading is not None:
             rows = self.posts()
-            target = rows.index(self.reading) + step
-            if 0 <= target < len(rows):
-                self.reading = rows[target]
+            if self.position.step_reader(rows, step):
                 self.draw_reader()
                 self.acknowledge_feed_post(self.reading)
             return
@@ -1339,15 +1308,9 @@ class TeleLog(App):
             if index == 0 and step < 0:
                 self.load_history(older=True)
                 return
-            target = max(0, min(len(rows) - 1, index + step))
-            if target == index and step > 0:
-                self.post = None
-            elif not self.compact_view or target < len(rows) - 1:
-                self.post = rows[target]
-            else:
-                self.post = None
-            if self.expanded:
-                self.expanded = False
+            was_expanded = self.expanded
+            target = self.position.move(rows, index, step, self.compact_view)
+            if was_expanded:
                 self.redraw_chat()
             else:
                 messages.selected = (
@@ -1398,7 +1361,7 @@ class TeleLog(App):
         self.call_after_refresh(self.follow_selection)
 
     def show_list(self, reset=True, overview=False, active=None):
-        self.reading = None
+        self.position.reading = None
         self.query_one(Input).focus()
         field = self.query_one(Input)
         if reset:
@@ -1699,8 +1662,7 @@ class TeleLog(App):
         if self.listing or self.current is None:
             return
         self.query_one(JumpToBottom).display = False
-        self.reading = self.post = None
-        self.expanded = False
+        self.position.reset()
         self.redraw_chat()
         if isinstance(self.current, Feed):
             rows = self.posts()
@@ -1749,12 +1711,10 @@ class TeleLog(App):
             record("feed.open", folder=self.folder, sources=len(self.sources(name)))
         else:
             record("chat.open", folder=self.folder, index=self.numbers.get(name))
-        self.reading = None
         field = self.query_one(Input)
         if not self.listing:
             self.drafts[self.current] = field.value
-        self.post = None
-        self.expanded = False
+        self.position.reset()
         self.boundary = None
         self.current = name
         field.value = self.drafts.get(name, "")

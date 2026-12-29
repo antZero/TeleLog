@@ -50,7 +50,6 @@ async def send(app: TeleLog, value: str, field: Input, hint: Static):
             )
         )
     app.replies.pop(app.current, None)
-    app.post = None
-    app.expanded = False
+    app.position.reset()
     app.redraw_chat()
     return

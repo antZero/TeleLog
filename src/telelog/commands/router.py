@@ -136,7 +136,7 @@ def contextual(app: TeleLog, value: str, field: Input) -> bool:
                 return True
             original = sources[int(arg) - 1]
             app.switch(original.source)
-            app.post = replace(original, source=None, copies=())
+            app.position.post = replace(original, source=None, copies=())
             app.redraw_chat()
         return True
     if command == ":find":
