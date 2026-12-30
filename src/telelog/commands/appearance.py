@@ -9,6 +9,7 @@ from textual.widgets import Input, Static
 from ..colors import Scheme, validate_colors
 from ..i18n import error_text
 from ..modes import DEFAULT_TEMPLATE, Mode, template_parts
+from ..ui import timeline
 
 if TYPE_CHECKING:
     from ..app import TeleLog
@@ -74,7 +75,7 @@ def handle(
                 return True
             app.prefs = prefs
             app.style_mode = Mode.template
-            app.reformat_history()
+            timeline.reflow(app)
         case [":mode", name] if name in Mode:
             app.set_mode(Mode(name))
         case _:

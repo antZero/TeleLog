@@ -9,6 +9,7 @@ from ..i18n import LANGUAGES
 from ..privacy import MAX_DELAY, MODES
 from ..shortcuts import ACTIONS, bindings
 from ..startup import Start
+from ..ui import chat_list
 
 if TYPE_CHECKING:
     from ..app import TeleLog
@@ -76,7 +77,7 @@ def handle(app: TeleLog, parts: list[str], hint: Static) -> bool:
                 app.prefs.compact = app.compact
             app.persist()
             if key in ("unread_first", "unread_only") and app.listing == "chats":
-                app.refresh_chats()
+                chat_list.refresh_chats(app)
             else:
                 app.refresh_view()
         case [":start", screen] if screen in Start:

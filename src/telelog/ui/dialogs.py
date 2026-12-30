@@ -10,6 +10,7 @@ from ..feeds import Feed
 from ..reactions import ReactionPicker
 from ..search import SearchScreen
 from ..telegram import UnsupportedReactions
+from ..ui import chat_list
 from ..upload import UploadDialog
 from .widgets import History
 
@@ -30,7 +31,7 @@ def find(app: TeleLog, initial=""):
 
     def restore(_):
         app.sync_panes()
-        app.refresh_sidebar()
+        chat_list.refresh_sidebar(app)
         if app.reading is None:
             app.redraw_chat(stay=True)
         app.call_after_refresh(app.query_one(History).scroll_to, y=y, animate=False)

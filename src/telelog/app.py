@@ -3,7 +3,6 @@ import os
 import shutil
 import subprocess
 import sys
-from bisect import bisect_right
 from importlib.metadata import PackageNotFoundError, version
 
 from rich.text import Text
@@ -40,8 +39,8 @@ from .startup import Start
 from .sync import HistoryLoader, ReadReceipts
 from .telegram import Telegram
 from .transfers import Transfers
-from .ui import dialogs
-from .ui.presentation import display_posts, render_list, render_reader
+from .ui import chat_list, dialogs
+from .ui import timeline as timeline_view
 from .ui.widgets import (
     APP_CSS,
     MIN_SPLIT_WIDTH,
@@ -210,20 +209,20 @@ class TeleLog(App):
                 self.position.regroup(self.posts())
             if not self.listing:
                 if self.reading:
-                    self.draw_reader()
+                    timeline_view.reader(self)
                 else:
                     self.redraw_chat()
                 if members_changed:
                     self.load_history()
-        self.refresh_sidebar()
+        chat_list.refresh_sidebar(self)
         if self.listing == "folders":
             self.show_list(reset=False, overview=True)
         elif self.listing == "chats":
             if created and folder == self.folder_key and not self.search_text():
                 self.show_list(reset=False, active=Feed(folder, created[0]))
-                self.call_after_refresh(self.follow_selection)
+                self.call_after_refresh(chat_list.follow_selection, self)
             else:
-                self.refresh_chats()
+                chat_list.refresh_chats(self)
 
     def feed_command(self, args):
         feed_command(self, args)
@@ -257,7 +256,7 @@ class TeleLog(App):
             return
         self.prefs.unread_only = not self.prefs.unread_only
         self.persist()
-        self.refresh_chats()
+        chat_list.refresh_chats(self)
 
     async def action_settings(self):
         try:
@@ -288,16 +287,16 @@ class TeleLog(App):
         if self.listing:
             field.placeholder = "" if prefs.prompt else self.tr("search")
             if self.listing == "chats":
-                self.refresh_chats()
+                chat_list.refresh_chats(self)
             else:
                 self.show_list(reset=False, overview=True)
         else:
             field.placeholder = self.placeholder
             if self.reading is not None:
-                self.refresh_sidebar()
-                self.draw_reader(stay=True)
+                chat_list.refresh_sidebar(self)
+                timeline_view.reader(self, stay=True)
             else:
-                self.reformat_history()
+                timeline_view.reflow(self)
 
     def key(self, name):
         return key_label(self.shortcuts, name)
@@ -358,9 +357,9 @@ class TeleLog(App):
         if self.listing:
             self.show_list(reset=False, overview=self.listing == "folders")
         elif self.reading is not None:
-            self.refresh_sidebar()
+            chat_list.refresh_sidebar(self)
         else:
-            self.reformat_history()
+            timeline_view.reflow(self)
 
     def copy_to_clipboard(self, text):
         # VTE terminals may ignore OSC 52. Use the local desktop clipboard when available.
@@ -466,7 +465,7 @@ class TeleLog(App):
                 and (previous != self.reading or previous.copies != self.reading.copies)
                 and not isinstance(self.screen, ModalScreen)
             ):
-                self.draw_reader(stay=True)
+                timeline_view.reader(self, stay=True)
         if self.showing(name) and any(m.album for m in messages):
             self.position.refresh_albums(name, self.posts())
 
@@ -490,9 +489,9 @@ class TeleLog(App):
             self.refresh_counts(name)
 
     def refresh_counts(self, name):
-        self.refresh_sidebar()
+        chat_list.refresh_sidebar(self)
         if self.listing == "chats" and name in self.folders[self.folder][1]:
-            self.refresh_chats()
+            chat_list.refresh_chats(self)
 
     def acknowledge_feed_post(self, post):
         feed = self.current
@@ -574,7 +573,7 @@ class TeleLog(App):
         ):
             self.remote.unread[name] += 1
         if self.listing == "chats" and name in self.folders[self.folder][1]:
-            self.refresh_chats()
+            chat_list.refresh_chats(self)
         if (
             self.split
             and self.listing
@@ -582,7 +581,7 @@ class TeleLog(App):
             and self.showing(name)
             and not isinstance(self.screen, (Diagnostics, ReactionPicker))
         ):
-            self.paint_chat(incoming=True, stay=True)
+            timeline_view.paint(self, incoming=True, stay=True)
         elif not self.listing and self.showing(name):
             if self.reading is not None or isinstance(self.screen, ModalScreen):
                 return
@@ -597,7 +596,7 @@ class TeleLog(App):
             if follow:
                 self.acknowledge()
         else:
-            self.refresh_sidebar()
+            chat_list.refresh_sidebar(self)
 
     def restore_position(self, name, height, y):
         if self.current == name and not self.listing:
@@ -659,7 +658,7 @@ class TeleLog(App):
                 and self.showing(name)
                 and not isinstance(self.screen, (Diagnostics, ReactionPicker))
             ):
-                self.paint_chat(stay=bool(offset))
+                timeline_view.paint(self, stay=bool(offset))
             if (
                 not self.showing(name)
                 or self.listing
@@ -724,7 +723,7 @@ class TeleLog(App):
 
         def restore(_):
             self.sync_panes()
-            self.refresh_sidebar()
+            chat_list.refresh_sidebar(self)
             if self.reading is None:
                 self.redraw_chat(incoming=True, stay=True)
 
@@ -775,12 +774,12 @@ class TeleLog(App):
         if isinstance(self.screen, ModalScreen):
             return
         if self.reading is not None:
-            self.draw_reader(stay=True)
+            timeline_view.reader(self, stay=True)
         elif self.listing:
             if self.split and self.current is not None:
-                self.paint_chat(stay=True)
+                timeline_view.paint(self, stay=True)
         else:
-            self.reformat_history()
+            timeline_view.reflow(self)
 
     def action_react(self, emoji=None):
         dialogs.react(self, emoji)
@@ -829,27 +828,8 @@ class TeleLog(App):
         if not rows or self.current in self.history_loader.loading:
             return
         self.position.open_reader(rows, self.query_one(History).scroll_y)
-        self.draw_reader()
+        timeline_view.reader(self)
         self.acknowledge_feed_post(self.reading)
-
-    def draw_reader(self, *, stay=False):
-        rows = self.posts()
-        post = self.reading
-        title = (
-            self.directory.label(post.source)
-            if post.source
-            else self.directory.alias(self.current) or self.current
-        )
-        index = rows.index(post) + 1
-        self.position.reading = post = rows[index - 1]
-        self.query_one("#bar", Static).update(
-            self.tr("reader_title", title, post.time, index, len(rows))
-        )
-        body = render_reader(post, self.directory.label, self.palette)
-        self.query_one("#messages", Static).update(body)
-        self.query_one("#hint", Static).update(self.hint(self.tr("reader_hint")))
-        if not stay:
-            self.query_one(History).scroll_home(animate=False)
 
     def close_reader(self):
         y = self.position.close_reader(self.posts())
@@ -896,7 +876,7 @@ class TeleLog(App):
         if self.post is None:
             self.redraw_chat()
         else:
-            self.reformat_history()
+            timeline_view.reflow(self)
 
     def action_expand(self):
         if self.reading is not None:
@@ -913,9 +893,9 @@ class TeleLog(App):
             return
         if self.listing:
             if self.split and self.current is not None:
-                self.paint_chat(stay=True)
+                timeline_view.paint(self, stay=True)
         else:
-            self.reformat_history()
+            timeline_view.reflow(self)
 
     def action_move(self, step):
         messages = self.query_one(Messages)
@@ -923,7 +903,7 @@ class TeleLog(App):
         if self.reading is not None:
             rows = self.posts()
             if self.position.step_reader(rows, step):
-                self.draw_reader()
+                timeline_view.reader(self)
                 self.acknowledge_feed_post(self.reading)
             return
         if not self.listing and rows:
@@ -947,7 +927,7 @@ class TeleLog(App):
                     view.scroll_end(animate=False)
                 else:
                     view.scroll_to(y=messages.offsets[target], animate=False)
-                self.update_chat_hint(rows, target)
+                timeline_view.update_chat_hint(self, rows, target)
             self.acknowledge_feed_post(rows[target])
             if self.post is None:
                 self.query_one(JumpToBottom).display = False
@@ -956,15 +936,7 @@ class TeleLog(App):
         if self.listing and self.matches:
             self.selection = (self.selection + step) % len(self.matches)
             self.show_list(reset=False, overview=self.listing == "folders")
-            self.call_after_refresh(self.follow_selection)
-
-    def follow_selection(self):
-        if self.listing and not self.split:
-            view = self.query_one(VerticalScroll)
-            y = self.selection + 1
-            height = max(1, view.scrollable_content_region.height)
-            if y < view.scroll_y or y >= view.scroll_y + height:
-                view.scroll_to(y=max(0, y - height // 2), animate=False)
+            self.call_after_refresh(chat_list.follow_selection, self)
 
     def on_input_changed(self, event: Input.Changed):
         if self.listing and event.value == event.input.value:
@@ -972,99 +944,14 @@ class TeleLog(App):
             if query != self.last_query:
                 self.selection = 0
                 self.show_list(reset=False, overview=self.listing == "folders")
-                self.call_after_refresh(self.follow_selection)
+                self.call_after_refresh(chat_list.follow_selection, self)
 
     def search_text(self):
         value = self.query_one(Input).value.strip()
         return "" if value.startswith(":") else value.casefold()
 
-    def refresh_chats(self):
-        if isinstance(self.screen, (Diagnostics, ReactionPicker)):
-            return
-        active = self.matches[self.selection] if self.matches else None
-        self.show_list(reset=False, active=active)
-        self.call_after_refresh(self.follow_selection)
-
     def show_list(self, reset=True, overview=False, active=None):
-        self.position.reading = None
-        self.query_one(Input).focus()
-        field = self.query_one(Input)
-        if reset:
-            if not self.listing and self.current is not None:
-                self.drafts[self.current] = field.value
-            field.value = ""
-            field.placeholder = "" if self.prefs.prompt else self.tr("search")
-        self.query_one(JumpToBottom).display = False
-        self.listing = "folders" if overview else "chats"
-        if reset:
-            record("folder.open", view=self.listing, index=self.folder)
-        self.query_one("#reply").display = False
-        header, rows, empty = self.directory.list_rows(self.folder, overview)
-        self.last_query = self.search_text()
-        rows = [row for row in rows if self.last_query in row[1].casefold()]
-        self.matches = [row[0] for row in rows]
-        if reset and active is None:
-            active = self.folder if overview else self.current
-        if reset or active is not None:
-            self.selection = self.matches.index(active) if active in self.matches else 0
-        self.query_one("#hint", Static).display = self.prefs.hints
-        self.query_one("#hint", Static).update(
-            self.hint(
-                self.tr("list_hint") + ("" if overview else self.tr("filter_hint"))
-            )
-        )
-        prefix = (
-            "TeleLog  /  DEMO  •  "
-            if self.demo
-            else "TeleLog  /  "
-            if self.prefs.brand
-            else ""
-        )
-        if self.split:
-            self.query_one(Sidebar).show_rows(
-                header,
-                rows,
-                self.selection,
-                self.tr("no_results") if self.last_query else empty,
-            )
-            if self.current is None:
-                self.query_one("#bar", Static).update(
-                    f"{prefix}{header}   •   {len(rows)}"
-                )
-                self.query_one(Messages).update(
-                    Text(
-                        self.tr("split_folders" if overview else "split_empty"),
-                        style="dim",
-                    )
-                )
-            elif not self.query_one(Messages).blocks:
-                self.paint_chat()
-            return
-        lines = render_list(
-            rows,
-            overview=overview,
-            selection=self.selection,
-            numbers=self.numbers,
-            palette=self.palette,
-            width=self.size.width,
-            feed_count=lambda key: len(
-                self.prefs.feeds.get(self.directory.folder_id(key), {})
-            ),
-            heading=self.tr("folder_header" if overview else "chat_header"),
-            empty=self.tr("no_results") if self.last_query else empty,
-        )
-        self.query_one("#bar", Static).update(f"{prefix}{header}   •   {len(rows)}")
-        self.query_one("#messages", Static).update(lines)
-        if reset:
-            self.query_one(VerticalScroll).scroll_home(animate=False)
-            self.call_after_refresh(self.follow_selection)
-
-    def refresh_sidebar(self):
-        if not self.split or self.listing or isinstance(self.screen, ModalScreen):
-            return
-        header, rows, empty = self.directory.list_rows(self.folder, False)
-        selected = next((i for i, row in enumerate(rows) if row[0] == self.current), -1)
-        self.query_one(Sidebar).show_rows(header, rows, selected, empty)
+        chat_list.show(self, reset=reset, overview=overview, active=active)
 
     def redraw_chat(self, *, incoming=False, stay=False):
         if self.reading is not None:
@@ -1078,120 +965,9 @@ class TeleLog(App):
             field.value = self.drafts.get(self.current, "")
             field.cursor_position = len(field.value)
         self.listing = False
-        self.refresh_sidebar()
+        chat_list.refresh_sidebar(self)
         self.update_reply()
-        self.paint_chat(incoming=incoming, stay=stay)
-
-    def paint_chat(self, *, incoming=False, stay=False):
-        status = "LIVE" if self.remote and not self.demo else "DEMO"
-        rows = self.posts()
-        if self.compact_view:
-            status += " · " + self.key("compact")
-        prefix = (
-            f"TeleLog  /  {status}   •   "
-            if self.prefs.brand or not self.remote or self.demo
-            else ""
-        )
-        alias = self.directory.alias(self.current)
-        title = alias or str(self.current)
-        self.query_one("#bar", Static).update(
-            f"{prefix}{title}   /   {self.style_mode.value}   •   {len(rows)}"
-        )
-        view = self.query_one(VerticalScroll)
-        if (
-            self.remote
-            and self.boundary is None
-            and self.remote.unread.get(self.current)
-        ):
-            self.boundary = (
-                self.remote.read_max.get(self.current, 0),
-                self.remote.unread[self.current],
-            )
-        posts = display_posts(
-            rows,
-            title,
-            self.directory.label,
-            alias=alias,
-            peer=self.directory.chat_key(self.current) if alias else None,
-            chat=self.current,
-            show_reactions=self.prefs.show_reactions,
-        )
-        width = max(4, view.scrollable_content_region.width or self.size.width - 4)
-        selected = rows.index(self.post) if self.post in rows else len(rows) - 1
-        divider = {}
-        if self.boundary and not self.style_mode.structured:
-            last, count = self.boundary
-            for i, message in enumerate(rows):
-                if message.id > last and not message.mine:
-                    divider[i] = self.tr("unread", count)
-                    break
-        messages = self.query_one(Messages)
-        messages.show_posts(
-            rows,
-            posts,
-            width,
-            self.style_mode,
-            self.palette,
-            self.compact_view,
-            selected if self.compact_view or self.post is not None else None,
-            self.expanded,
-            divider,
-            self.prefs.template,
-        )
-        if rows and self.post is not None and not incoming and not stay:
-            self.call_after_refresh(
-                view.scroll_to, y=messages.offsets[selected], animate=False
-            )
-        if not stay and self.post is None:
-            view.scroll_end(animate=False)
-        if not self.listing:
-            self.update_chat_hint(rows, selected)
-
-    def update_chat_hint(self, rows, selected):
-        hint = self.chat_hint()
-        if self.compact_view and rows:
-            hint = (
-                self.hint(self.tr("compact_hint"))
-                + (self.tr("collapse") if self.expanded else self.tr("expand"))
-                + self.hint(self.tr("compact_end"))
-            )
-        if isinstance(self.current, Feed):
-            hint = (
-                self.tr(
-                    "sources_hint" if rows and rows[selected].copies else "source_hint"
-                )
-                + hint
-            )
-            if not rows:
-                hint = self.tr("empty_feed")
-        if rows and rows[selected].attachments:
-            hint = self.hint(self.tr("media_hint")) + hint
-        widget = self.query_one("#hint", Static)
-        widget.display = self.prefs.hints
-        if widget.content != hint:
-            widget.update(hint)
-
-    def reformat_history(self):
-        """Keep the visible post anchored when wrapping or spacing changes."""
-        if self.listing or self.reading is not None:
-            return
-        view = self.query_one(History)
-        messages = self.query_one(Messages)
-        if not messages.rows:
-            self.redraw_chat()
-            return
-        top = int(view.scroll_y)
-        bottom = top >= view.max_scroll_y and self.post is None
-        index = max(0, bisect_right(messages.offsets, top) - 1)
-        offset = top - messages.offsets[index]
-        self.redraw_chat(stay=True)
-        if bottom:
-            self.call_after_refresh(view.scroll_end, animate=False)
-        elif index < len(messages.blocks):
-            y = messages.offsets[index] + min(
-                offset, len(messages.blocks[index].lines) - 1
-            )
-            self.call_after_refresh(view.scroll_to, y=y, animate=False)
+        timeline_view.paint(self, incoming=incoming, stay=stay)
 
     def cycle(self, step):
         modes = list(Mode)
@@ -1203,7 +979,7 @@ class TeleLog(App):
         if self.prefs.remember:
             self.prefs.mode = mode
             self.persist()
-        self.reformat_history()
+        timeline_view.reflow(self)
 
     def action_previous(self):
         self.cycle(-1)

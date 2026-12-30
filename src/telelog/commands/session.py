@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from ..diagnostics import Diagnostics, journal, record
 from ..feeds import Feed
+from ..ui import chat_list
 
 if TYPE_CHECKING:
     from ..app import TeleLog
@@ -51,9 +52,9 @@ def log_command(app: TeleLog, value):
 def show_logs(app: TeleLog, minimum=logging.DEBUG):
     def restore(_):
         app.sync_panes()
-        app.refresh_sidebar()
+        chat_list.refresh_sidebar(app)
         if app.listing == "chats":
-            app.refresh_chats()
+            chat_list.refresh_chats(app)
         elif app.listing == "folders":
             app.show_list(reset=False, overview=True)
         elif app.reading is None:
