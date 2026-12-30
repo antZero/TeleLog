@@ -11,6 +11,7 @@ from ..feeds import Feed
 from ..reactions import EMOJI
 from . import appearance, navigation, preferences
 from .messages import send
+from .session import demo_command, log_command
 
 if TYPE_CHECKING:
     from ..app import TeleLog
@@ -59,7 +60,7 @@ async def submit(app: TeleLog, event: Input.Submitted):
         return
     match parts:
         case [":demo", *args] if app.demo:
-            app.demo_command(args)
+            demo_command(app, args)
         case [":feed", *args]:
             app.feed_command(args)
         case [":settings"]:
@@ -87,7 +88,7 @@ def contextual(app: TeleLog, value: str, field: Input) -> bool:
     command = value.split(maxsplit=1)[0]
     if command in (":logs", ":debug"):
         field.value = ""
-        app.log_command(value)
+        log_command(app, value)
         return True
     if command == ":react":
         field.value = ""

@@ -4,7 +4,6 @@ import shutil
 import subprocess
 import sys
 from bisect import bisect_right
-from dataclasses import replace
 from importlib.metadata import PackageNotFoundError, version
 
 from rich.text import Text
@@ -19,9 +18,9 @@ from textual.worker import WorkerFailed
 from .colors import PALETTES, Scheme
 from .commands.feeds import feed_command
 from .commands.router import submit
+from .conversation import ConversationStore
 from .demo import Demo, DemoPreferences
 from .diagnostics import Diagnostics, failure, journal, record, timed
-from .editing import MessageDialog
 from .feeds import Feed, timeline
 from .history import Messages
 from .i18n import error_text
@@ -38,8 +37,9 @@ from .shortcuts import ACTIONS, bindings, key_label
 from .sidebar import Sidebar
 from .startup import Start
 from .sync import HistoryLoader, ReadReceipts
-from .telegram import Telegram, UnsupportedReactions
+from .telegram import Telegram
 from .transfers import Transfers
+from .ui import dialogs
 from .ui.presentation import display_posts, render_list, render_reader
 from .ui.widgets import (
     APP_CSS,
@@ -49,7 +49,6 @@ from .ui.widgets import (
     JumpToBottom,
     Panes,
 )
-from .upload import UploadDialog
 
 try:
     VERSION = version("telelog")
@@ -120,7 +119,8 @@ class TeleLog(App):
             self.prefs.mode if self.prefs.remember else Mode.docker
         )
         self.drafts = {}
-        self.replies = {}
+        self.store = ConversationStore(self.chats)
+        self.replies = self.store.replies
         self.reacting = set()
         self.compact = self.prefs.compact and self.prefs.remember
 
@@ -286,76 +286,8 @@ class TeleLog(App):
         )
         super()._handle_exception(error)
 
-    def log_command(self, value):
-        match value.split():
-            case [":logs", "clear"]:
-                try:
-                    journal.clear()
-                except OSError:
-                    self.notify(self.tr("log_clear_error"), severity="error")
-                else:
-                    self.notify(self.tr("log_cleared"))
-            case [":logs"]:
-                self.show_logs()
-            case [":logs", level] if level.upper() in (
-                "DEBUG",
-                "INFO",
-                "WARNING",
-                "ERROR",
-            ):
-                self.show_logs(getattr(logging, level.upper()))
-            case [":debug", state] if state in ("on", "off"):
-                prefs = replace(
-                    self.prefs,
-                    log_level="DEBUG" if state == "on" else "INFO",
-                    log_enabled=True if state == "on" else self.prefs.log_enabled,
-                )
-                try:
-                    prefs.save()
-                except OSError:
-                    self.notify(self.tr("settings_error"), severity="error")
-                    return
-                self.prefs = prefs
-                journal.configure(prefs, self.demo)
-                record("config.logging", threshold=prefs.log_level)
-                self.notify(self.tr("log_level", prefs.log_level))
-            case _:
-                self.notify(":logs [debug|info|warning|error|clear]   :debug on|off")
-
-    def show_logs(self, minimum=logging.DEBUG):
-        def restore(_):
-            self.sync_panes()
-            self.refresh_sidebar()
-            if self.listing == "chats":
-                self.refresh_chats()
-            elif self.listing == "folders":
-                self.show_list(reset=False, overview=True)
-            elif self.reading is None:
-                self.redraw_chat(stay=True)
-
-        self.push_screen(Diagnostics(minimum), restore)
-
     def action_find(self, initial=""):
-        if self.listing or self.current is None:
-            self.notify(self.tr("find_chat"))
-            return
-        sources = (
-            self.sources(self.current)
-            if isinstance(self.current, Feed)
-            else [self.current]
-        )
-        y = self.query_one(History).scroll_y
-
-        def restore(_):
-            self.sync_panes()
-            self.refresh_sidebar()
-            if self.reading is None:
-                self.redraw_chat(stay=True)
-            self.call_after_refresh(
-                self.query_one(History).scroll_to, y=y, animate=False
-            )
-
-        self.push_screen(SearchScreen(sources, initial), restore)
+        dialogs.find(self, initial)
 
     def action_unread(self):
         if self.listing != "chats":
@@ -544,37 +476,6 @@ class TeleLog(App):
             self.redraw_chat()
             self.load_history()
 
-    def demo_incoming(self):
-        if isinstance(self.current, Feed):
-            names = self.sources(self.current)
-        elif self.listing:
-            names = self.folders[self.selected_folder][1]
-        else:
-            names = [self.current]
-        names = [name for name in names if name and name != "saved"]
-        if names:
-            name = names[self.remote.sequence % len(names)]
-            self.receive(name, self.remote.incoming(name))
-        else:
-            self.notify(self.tr("demo_empty"))
-
-    def demo_command(self, args):
-        if args == ["next"]:
-            self.demo_incoming()
-        elif args == ["auto"]:
-            if self.demo_timer is None:
-                self.demo_timer = self.set_interval(8, self.demo_incoming)
-            self.notify(self.tr("demo_auto"))
-        elif args == ["stop"]:
-            if self.demo_timer:
-                self.demo_timer.stop()
-                self.demo_timer = None
-            self.notify(self.tr("demo_stop"))
-        elif args == ["sync"]:
-            self.reconnect()
-        else:
-            self.notify(":demo next | auto | stop | sync")
-
     async def on_unmount(self):
         record("session.stop")
         await self.settings_server.close()
@@ -589,9 +490,7 @@ class TeleLog(App):
                 self.remote.client.remove_event_handler(handler)
 
     def merge(self, name, messages):
-        indexed = {m.id: m for m in self.chats[name]}
-        indexed.update({m.id: m for m in messages})
-        self.chats[name] = sorted(indexed.values(), key=lambda m: m.id)
+        self.store.merge(name, messages)
         if (
             self.showing(name)
             and (self.dedup_enabled() or self.media_dedup_enabled())
@@ -904,19 +803,10 @@ class TeleLog(App):
             bar.update("")
 
     def reaction_update(self, name, message_id, reactions, partial=False):
-        rows = self.chats.get(name, [])
-        for i, msg in enumerate(rows):
-            if msg.id != message_id:
-                continue
-            if partial:
-                mine = {r.emoji for r in msg.reactions if r.mine}
-                reactions = tuple(replace(r, mine=r.emoji in mine) for r in reactions)
-            if msg.reactions == reactions:
-                return
-            rows[i] = replace(msg, reactions=reactions)
-            if self.showing(name):
-                self.refresh_messages()
-            return
+        if self.store.update_reactions(
+            name, message_id, reactions, partial
+        ) and self.showing(name):
+            self.refresh_messages()
 
     def refresh_messages(self):
         if isinstance(self.screen, ModalScreen):
@@ -930,76 +820,10 @@ class TeleLog(App):
             self.reformat_history()
 
     def action_react(self, emoji=None):
-        rows = self.posts() if not self.listing else []
-        if not rows:
-            self.notify(self.tr("no_reaction_post"))
-            return
-        selected = self.reading or self.post
-        target = rows[rows.index(selected)] if selected in rows else rows[-1]
-        name = target.source or self.current
-        key = (name, target.id)
-
-        async def send(choice):
-            try:
-                with timed("chat.react"):
-                    if self.remote:
-                        counts = await self.remote.react(*key, choice)
-                    else:
-                        counts = target.with_reaction(choice).reactions
-                self.reaction_update(*key, counts)
-                self.notify(
-                    self.tr("reaction_done") if choice else self.tr("reaction_removed")
-                )
-            except UnsupportedReactions:
-                self.notify(self.tr("reaction_protected"), severity="warning")
-            except (OSError, RuntimeError, ValueError, RPCError) as exc:
-                self.notify(
-                    self.tr("reaction_error", type(exc).__name__), severity="error"
-                )
-            finally:
-                self.reacting.discard(key)
-
-        def submit(choice):
-            if key in self.reacting:
-                self.notify(self.tr("reaction_busy"))
-                return
-            self.reacting.add(key)
-            self.run_worker(send(choice))
-
-        def restore(choice):
-            self.sync_panes()
-            self.refresh_messages()
-            if choice is not None:
-                submit(choice)
-
-        if emoji is None:
-            self.push_screen(ReactionPicker(self.label(name), target), restore)
-        else:
-            submit(emoji)
+        dialogs.react(self, emoji)
 
     def action_upload(self, path="", photo=False):
-        if self.listing or self.current is None or self.remote is None:
-            self.notify(self.tr("choose_chat"))
-            return
-        if isinstance(self.current, Feed):
-            self.notify(self.tr("change_source"))
-            return
-        name = self.current
-
-        def restore(sent):
-            self.sync_panes()
-            if sent is None:
-                self.refresh_messages()
-                return
-            self.merge(name, [sent])
-            self.replies.pop(name, None)
-            self.position.reset()
-            self.redraw_chat()
-            self.notify(self.tr("upload_sent"))
-
-        self.push_screen(
-            UploadDialog(name, self.replies.get(name), path, photo), restore
-        )
+        dialogs.upload(self, path, photo)
 
     def action_edit(self):
         self.change_message(delete=False)
@@ -1008,48 +832,7 @@ class TeleLog(App):
         self.change_message(delete=True)
 
     def change_message(self, *, delete):
-        if self.listing or self.current is None:
-            self.notify(self.tr("change_choose"))
-            return
-        if isinstance(self.current, Feed):
-            self.notify(self.tr("change_source"))
-            return
-        rows = self.posts()
-        target = self.reading or self.post or (rows[-1] if rows else None)
-        if not target or not target.mine or target.album:
-            self.notify(self.tr("change_choose"))
-            return
-        name = self.current
-
-        def restore(result):
-            self.sync_panes()
-            if result is not None:
-                message_id, body = result
-                self.apply_message_change(name, message_id, body)
-                self.notify(self.tr("deleted" if delete else "edited"))
-            self.refresh_messages()
-
-        self.push_screen(MessageDialog(name, target, delete), restore)
-
-    def apply_message_change(self, name, message_id, body):
-        messages = self.chats[name]
-        for index, msg in enumerate(messages):
-            if msg.id != message_id:
-                continue
-            if body is None:
-                messages.pop(index)
-                updated = None
-            else:
-                updated = messages[index] = replace(msg, body=body)
-            reply = self.replies.get(name)
-            if reply and reply.id == message_id:
-                if updated is None:
-                    self.replies.pop(name)
-                else:
-                    self.replies[name] = updated
-            if self.current == name:
-                self.position.edited(message_id, updated, messages, index)
-            return
+        dialogs.edit(self, delete=delete)
 
     def action_reply(self):
         if self.listing or self.current is None:
