@@ -34,7 +34,7 @@
   "download_idle": "No active download",
   "download_start": "Downloading attachment…",
   "stream_start": "Starting stream…",
-  "stream_error": "Stream interrupted. Use :download for the full file · :logs",
+  "stream_error": "Stream interrupted. Use :download for the full file",
   "no_player": "Player unavailable. Downloading the full video",
   "launch": "Opening application…",
   "transfer_error": "{0} — error ({1})",
