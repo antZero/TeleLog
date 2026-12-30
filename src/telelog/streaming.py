@@ -11,6 +11,7 @@ from aiohttp import web
 from telethon.errors import RPCError
 
 from .diagnostics import record
+from .process import desktop_env
 
 BLOCK = 128 * 1024
 
@@ -247,6 +248,7 @@ async def play(url, on_failure=None):
         ),
         url,
         stdout=asyncio.subprocess.PIPE,
+        env=desktop_env(),
         stderr=asyncio.subprocess.STDOUT,
         stdin=asyncio.subprocess.DEVNULL,
     )

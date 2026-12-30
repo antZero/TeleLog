@@ -1,4 +1,5 @@
 import asyncio
+import os
 import sys
 
 from PIL import Image, ImageOps
@@ -11,6 +12,7 @@ from textual.widgets import Static
 
 from .diagnostics import failure, record
 from .model import Attachment
+from .process import desktop_env
 
 FORMATS = {
     "image/jpeg": ("IMG", ".jpg"),
@@ -59,12 +61,17 @@ def pixels(path, width, height):
 
 
 async def open_file(path):
+    if sys.platform == "win32":
+        record("viewer.launch", program="startfile")
+        await asyncio.to_thread(os.startfile, str(path))
+        return
     opener = "open" if sys.platform == "darwin" else "xdg-open"
     record("viewer.launch", program=opener)
     proc = await asyncio.create_subprocess_exec(
         opener,
         str(path),
         stdout=asyncio.subprocess.DEVNULL,
+        env=desktop_env(),
         stderr=asyncio.subprocess.DEVNULL,
     )
     code = await proc.wait()
@@ -76,8 +83,11 @@ async def open_file(path):
 async def photo_window(path, position):
     process = await asyncio.create_subprocess_exec(
         sys.executable,
-        "-m",
-        "telelog.photo_window",
+        *(
+            ["--photo-window"]
+            if getattr(sys, "frozen", False)
+            else ["-m", "telelog.photo_window"]
+        ),
         str(path),
         position,
         stderr=asyncio.subprocess.DEVNULL,
