@@ -92,7 +92,7 @@ def run(
 
 def use_project_interpreter():
     # Linux TUN routing uses /proc/<pid>/exe, not the console script name.
-    if sys.platform != "linux":
+    if sys.platform != "linux" or getattr(sys, "frozen", False):
         return
     binary = Path(sys.executable).with_name("telelog-python")
     if binary.is_file() and Path("/proc/self/exe").resolve() != binary.resolve():

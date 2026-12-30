@@ -1,10 +1,39 @@
 # TeleLog
 
+[![CI](https://github.com/antZero/TeleLog/actions/workflows/ci.yml/badge.svg)](https://github.com/antZero/TeleLog/actions/workflows/ci.yml)
+[![Version](https://img.shields.io/badge/version-0.1.0-blue)](docs/releases/v0.1.0.md)
+![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue)
+[![MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
 > TeleLog — Just checking the logs.
 
 TeleLog is an unofficial Telegram client for the terminal. Read channels and chat with friends in a Docker Compose-style log stream, switch to a minimal view, or display each message as JSON. You can change formats without leaving the chat.
 
-![TeleLog in Docker mode with an unread divider and a reply draft](docs/demo/chat.svg)
+![TeleLog offline demo showing feeds, format switching and replies](docs/demo/telelog.gif)
+
+## Run a standalone build
+
+Choose the x86-64 archive for your system from [GitHub Releases](https://github.com/antZero/TeleLog/releases). Download its matching `.sha256` file into the same directory. The builds include Python and the settings UI.
+
+**Linux** (Ubuntu 22.04 or newer recommended)
+
+```sh
+sha256sum -c telelog-0.1.0-linux-x86_64.tar.gz.sha256
+mkdir -p telelog-app
+tar -xzf telelog-0.1.0-linux-x86_64.tar.gz -C telelog-app
+./telelog-app/telelog --demo
+```
+
+**Windows** (PowerShell in Windows Terminal)
+
+```powershell
+$zip = "telelog-0.1.0-windows-x86_64.zip"
+if ((Get-FileHash $zip).Hash -ne ((Get-Content "$zip.sha256") -split ' ')[0]) { throw "Checksum mismatch" }
+Expand-Archive $zip -DestinationPath telelog-app
+.\telelog-app\telelog.exe --demo
+```
+
+Exit with `:q`. Replace `--demo` with `--live` to [sign in](#connect-your-telegram-account). In the examples below, replace `uv run telelog` with the path to your executable. See the [build guide](docs/releases/README.md) for local builds.
 
 ## Try the offline demo
 
@@ -34,9 +63,11 @@ Type `:demo next` to simulate one incoming message or `:demo auto` to receive on
 <details>
 <summary>Chat list and reproducible screenshots</summary>
 
+![TeleLog in Docker mode with an unread divider and a reply draft](docs/demo/chat.svg)
+
 ![Demo chats and feed with unread counts](docs/demo/chats.svg)
 
-Run `uv run python scripts/demo_screenshots.py` to regenerate these SVGs in `docs/demo/`. The script runs the terminal UI with fixed sample data and English defaults. It does not capture your desktop or use your account.
+Run `uv run python scripts/demo_screenshots.py` to regenerate these SVGs in `docs/demo/`. The script runs the terminal UI with fixed sample data and English defaults. It does not capture your desktop or use your account. To regenerate the GIF, run `uv run --with playwright playwright install chromium` followed by `uv run --with playwright python scripts/demo_gif.py`.
 
 </details>
 
@@ -309,7 +340,7 @@ Try the offline gallery with `uv run telelog --demo`, then type `:use coffee` an
 
 Use `:download cancel` to stop the current external attachment request. File downloads time out after 60 seconds without new bytes. Retry with Ctrl+O. The log records the first bytes received and the byte count on timeout.
 
-Photo previews request a smaller Telegram image when available. Some previews require downloading the full image. When opening an original, the transfer status shows downloaded megabytes and a percentage when the total is known. For full downloads, the external app starts after the download finishes. Downloads are cached in a private temporary directory until normal exit. External opening uses xdg-open on Linux or open on macOS for supported images, audio, video, PDF and plain text. Only open files you trust.
+Photo previews request a smaller Telegram image when available. Some previews require downloading the full image. When opening an original, the transfer status shows downloaded megabytes and a percentage when the total is known. For full downloads, the external app starts after the download finishes. Downloads are cached in a private temporary directory until normal exit. External opening uses xdg-open on Linux, the default file association on Windows or open on macOS for supported images, audio, video, PDF and plain text. Only open files you trust.
 
 ## Video streaming
 
@@ -359,7 +390,7 @@ TeleLog loads chats and folders at startup. Restart the client to see new chats 
 
 ## Credentials and sessions
 
-After you sign in, TeleLog stores API credentials in plain text in `~/.local/share/telelog/api` with file permissions `0600`. To supply credentials without writing that file, set both `TELELOG_API_ID` and `TELELOG_API_HASH` before starting TeleLog.
+After you sign in, TeleLog stores API credentials in plain text in `~/.local/share/telelog/api` with file permissions `0600` on Unix. Windows uses your profile directory permissions. To supply credentials without writing that file, set both `TELELOG_API_ID` and `TELELOG_API_HASH` before starting TeleLog.
 
 The same directory contains `account.session`. **Keep this file private.** Anyone with a copy may be able to access your account. Quitting with `:q` keeps you signed in.
 
