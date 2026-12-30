@@ -33,7 +33,7 @@ def feed_command(app: TeleLog, args: list[str]):
         app.notify(app.tr(f"{option}_{args[1]}"))
         return
     folder = app.selected_folder
-    key_folder = app.folder_id(folder)
+    key_folder = app.directory.folder_id(folder)
     feeds = app.prefs.feeds.get(key_folder, {}).copy()
     if args == ["list"]:
         app.folder = folder
@@ -58,7 +58,7 @@ def feed_command(app: TeleLog, args: list[str]):
         if app.listing or app.current not in app.folders[app.folder][1]:
             app.notify(app.tr("open_source"))
             return
-        key = app.chat_key(app.current)
+        key = app.directory.chat_key(app.current)
         ids = [item for item in feeds[title] if item != key]
         feeds[title] = ids + [key] if action == "add" else ids
     else:

@@ -64,7 +64,7 @@ def show_logs(app: TeleLog, minimum=logging.DEBUG):
 
 def demo_incoming(app: TeleLog):
     if isinstance(app.current, Feed):
-        names = app.sources(app.current)
+        names = app.directory.sources(app.current)
     elif app.listing:
         names = app.folders[app.selected_folder][1]
     else:

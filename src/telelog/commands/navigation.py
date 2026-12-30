@@ -13,11 +13,13 @@ def handle(app: TeleLog, parts: list[str]) -> bool:
         case [":alias", first, *rest] if not app.listing and not isinstance(
             app.current, Feed
         ):
-            app.prefs.aliases[app.chat_key(app.current)] = " ".join([first, *rest])
+            app.prefs.aliases[app.directory.chat_key(app.current)] = " ".join(
+                [first, *rest]
+            )
             app.persist()
             app.redraw_chat()
         case [":unalias"] if not app.listing and not isinstance(app.current, Feed):
-            app.prefs.aliases.pop(app.chat_key(app.current), None)
+            app.prefs.aliases.pop(app.directory.chat_key(app.current), None)
             app.persist()
             app.redraw_chat()
         case [":archive"]:

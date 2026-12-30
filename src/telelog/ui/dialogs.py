@@ -22,7 +22,9 @@ def find(app: TeleLog, initial=""):
         app.notify(app.tr("find_chat"))
         return
     sources = (
-        app.sources(app.current) if isinstance(app.current, Feed) else [app.current]
+        app.directory.sources(app.current)
+        if isinstance(app.current, Feed)
+        else [app.current]
     )
     y = app.query_one(History).scroll_y
 
@@ -78,7 +80,7 @@ def react(app: TeleLog, emoji=None):
             submit(choice)
 
     if emoji is None:
-        app.push_screen(ReactionPicker(app.label(name), target), restore)
+        app.push_screen(ReactionPicker(app.directory.label(name), target), restore)
     else:
         submit(emoji)
 

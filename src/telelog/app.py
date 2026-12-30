@@ -21,6 +21,7 @@ from .commands.router import submit
 from .conversation import ConversationStore
 from .demo import Demo, DemoPreferences
 from .diagnostics import Diagnostics, failure, journal, record, timed
+from .directory import ChatDirectory
 from .feeds import Feed, timeline
 from .history import Messages
 from .i18n import error_text
@@ -73,9 +74,6 @@ class TeleLog(App):
         self.demo_timer = None
         self.prefs = prefs or (DemoPreferences() if self.demo else Preferences())
         self.shortcuts = bindings(self.prefs.shortcuts)
-        self.keys = (
-            {name: str(peer) for peer, name in remote.names.items()} if remote else {}
-        )
         self.scheme = scheme or self.prefs.theme
         self.settings_server = SettingsServer(self)
         self.transfer = ""
@@ -93,7 +91,13 @@ class TeleLog(App):
             ]
         )
         self.folder = 0
-        self.chat_by_key = {self.chat_key(name): name for name in self.chats}
+        self.directory = ChatDirectory(
+            remote,
+            self.folders,
+            self.chats,
+            demo=self.demo,
+            preferences=lambda: self.prefs,
+        )
         self.numbers = {name: str(i) for i, name in enumerate(self.chats)}
         self.transfers = Transfers(
             remote,
@@ -139,33 +143,13 @@ class TeleLog(App):
     def tr(self, key, *args):
         return self.prefs.tr(key, *args)
 
-    def folder_title(self, index):
-        if getattr(self.remote, "archived", None) and index == len(self.folders) - 1:
-            return self.tr("archive")
-        if index == 0:
-            return self.tr("all")
-        if not self.remote and index in (1, 2):
-            return self.tr("work" if index == 1 else "personal")
-        return self.folders[index][0]
-
     @property
     def placeholder(self):
         return "" if self.prefs.prompt else self.tr("prompt")
 
-    def chat_key(self, name):
-        if self.remote and name == "saved":
-            return "saved"
-        return self.keys[name] if self.remote else f"demo:{name}"
-
-    def folder_id(self, index):
-        if not self.remote or self.demo:
-            return f"demo:{index}"
-        folder_ids = getattr(self.remote, "folder_ids", range(len(self.folders)))
-        return f"live:{self.keys.get('saved', 'saved')}:{folder_ids[index]}"
-
     @property
     def folder_key(self):
-        return self.folder_id(self.folder)
+        return self.directory.folder_id(self.folder)
 
     @property
     def selected_folder(self):
@@ -173,26 +157,10 @@ class TeleLog(App):
             return self.matches[self.selection]
         return self.folder
 
-    def sources(self, feed):
-        ids = self.prefs.feeds.get(feed.folder, {}).get(feed.title, [])
-        archived = getattr(self.remote, "archived", set())
-        return [
-            self.chat_by_key[key]
-            for key in ids
-            if key in self.chat_by_key
-            and (self.chat_by_key[key] in archived) == feed.folder.endswith(":archive")
-        ]
-
     def showing(self, name):
         return self.current == name or (
-            isinstance(self.current, Feed) and name in self.sources(self.current)
-        )
-
-    def label(self, name):
-        return self.alias(name) or (
-            name.partition(" · ")[2]
-            if self.remote and not self.demo and name != "saved"
-            else name
+            isinstance(self.current, Feed)
+            and name in self.directory.sources(self.current)
         )
 
     def dedup_enabled(self):
@@ -259,11 +227,6 @@ class TeleLog(App):
 
     def feed_command(self, args):
         feed_command(self, args)
-
-    def alias(self, name):
-        if isinstance(name, Feed):
-            return None
-        return self.prefs.aliases.get(self.chat_key(name))
 
     def persist(self):
         try:
@@ -645,7 +608,7 @@ class TeleLog(App):
         if isinstance(self.current, Feed):
             if not self.remote:
                 return
-            sources = self.sources(self.current)
+            sources = self.directory.sources(self.current)
             if older:
                 sources = self.history_loader.older_sources(sources)
                 if not sources:
@@ -728,7 +691,7 @@ class TeleLog(App):
             with timed("feed.timeline"):
                 return timeline(
                     self.chats,
-                    self.sources(self.current),
+                    self.directory.sources(self.current),
                     self.dedup_enabled(),
                     self.media_dedup_enabled(),
                 )
@@ -873,16 +836,16 @@ class TeleLog(App):
         rows = self.posts()
         post = self.reading
         title = (
-            self.label(post.source)
+            self.directory.label(post.source)
             if post.source
-            else self.alias(self.current) or self.current
+            else self.directory.alias(self.current) or self.current
         )
         index = rows.index(post) + 1
         self.position.reading = post = rows[index - 1]
         self.query_one("#bar", Static).update(
             self.tr("reader_title", title, post.time, index, len(rows))
         )
-        body = render_reader(post, self.label, self.palette)
+        body = render_reader(post, self.directory.label, self.palette)
         self.query_one("#messages", Static).update(body)
         self.query_one("#hint", Static).update(self.hint(self.tr("reader_hint")))
         if not stay:
@@ -1036,7 +999,7 @@ class TeleLog(App):
         if reset:
             record("folder.open", view=self.listing, index=self.folder)
         self.query_one("#reply").display = False
-        header, rows, empty = self.list_rows(overview)
+        header, rows, empty = self.directory.list_rows(self.folder, overview)
         self.last_query = self.search_text()
         rows = [row for row in rows if self.last_query in row[1].casefold()]
         self.matches = [row[0] for row in rows]
@@ -1084,7 +1047,9 @@ class TeleLog(App):
             numbers=self.numbers,
             palette=self.palette,
             width=self.size.width,
-            feed_count=lambda key: len(self.prefs.feeds.get(self.folder_id(key), {})),
+            feed_count=lambda key: len(
+                self.prefs.feeds.get(self.directory.folder_id(key), {})
+            ),
             heading=self.tr("folder_header" if overview else "chat_header"),
             empty=self.tr("no_results") if self.last_query else empty,
         )
@@ -1094,47 +1059,10 @@ class TeleLog(App):
             self.query_one(VerticalScroll).scroll_home(animate=False)
             self.call_after_refresh(self.follow_selection)
 
-    def list_rows(self, overview):
-        _, names = self.folders[self.folder]
-        unread = self.remote.unread if self.remote else {}
-        rows = []
-        if overview:
-            header = self.tr("folders")
-            for i, (label, items) in enumerate(self.folders):
-                rows.append((i, self.folder_title(i), len(items)))
-        else:
-            header = f"{self.folder} · {self.folder_title(self.folder)}"
-            for name in names:
-                label = self.label(name)
-                rows.append((name, label, unread.get(name) or ""))
-            if self.prefs.unread_first:
-                rows.sort(key=lambda row: not row[2])
-            feeds = [
-                Feed(self.folder_key, key)
-                for key in self.prefs.feeds.get(self.folder_key, {})
-            ]
-            rows[:0] = [
-                (
-                    feed,
-                    feed.title,
-                    sum(unread.get(n, 0) for n in self.sources(feed)) or "",
-                )
-                for feed in feeds
-            ]
-        if not overview and self.prefs.unread_only:
-            header += " · " + self.tr("web_unread_only")
-            rows = [row for row in rows if row[2]]
-        empty = (
-            self.tr("no_unread")
-            if not overview and self.prefs.unread_only
-            else self.tr("empty_folder")
-        )
-        return header, rows, empty
-
     def refresh_sidebar(self):
         if not self.split or self.listing or isinstance(self.screen, ModalScreen):
             return
-        header, rows, empty = self.list_rows(False)
+        header, rows, empty = self.directory.list_rows(self.folder, False)
         selected = next((i for i, row in enumerate(rows) if row[0] == self.current), -1)
         self.query_one(Sidebar).show_rows(header, rows, selected, empty)
 
@@ -1164,7 +1092,7 @@ class TeleLog(App):
             if self.prefs.brand or not self.remote or self.demo
             else ""
         )
-        alias = self.alias(self.current)
+        alias = self.directory.alias(self.current)
         title = alias or str(self.current)
         self.query_one("#bar", Static).update(
             f"{prefix}{title}   /   {self.style_mode.value}   •   {len(rows)}"
@@ -1182,9 +1110,9 @@ class TeleLog(App):
         posts = display_posts(
             rows,
             title,
-            self.label,
+            self.directory.label,
             alias=alias,
-            peer=self.chat_key(self.current) if alias else None,
+            peer=self.directory.chat_key(self.current) if alias else None,
             chat=self.current,
             show_reactions=self.prefs.show_reactions,
         )
@@ -1338,7 +1266,11 @@ class TeleLog(App):
     def switch(self, name):
         self.query_one(JumpToBottom).display = False
         if isinstance(name, Feed):
-            record("feed.open", folder=self.folder, sources=len(self.sources(name)))
+            record(
+                "feed.open",
+                folder=self.folder,
+                sources=len(self.directory.sources(name)),
+            )
         else:
             record("chat.open", folder=self.folder, index=self.numbers.get(name))
         field = self.query_one(Input)

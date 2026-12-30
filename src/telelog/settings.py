@@ -92,45 +92,7 @@ class SettingsServer:
         return data
 
     def feed_data(self):
-        app = self.app
-        index = app.selected_folder
-        archive = getattr(app.remote, "archived", set())
-        in_archive = bool(archive and index == len(app.folders) - 1)
-        _, names = app.folders[index if in_archive else 0]
-        folder = app.folder_id(index)
-        feeds = app.prefs.feeds.get(folder, {})
-        chats = {app.chat_key(name): app.label(name) for name in names}
-        for members in feeds.values():
-            for key in members:
-                if key not in chats:
-                    name = app.chat_by_key.get(key)
-                    if not name or (name in archive) == in_archive:
-                        chats[key] = (
-                            app.label(name) if name else self.app.tr("unavailable")
-                        )
-        return {
-            "folder": folder,
-            "index": index,
-            "title": app.folder_title(index),
-            "chats": chats,
-            "groups": [
-                {
-                    "title": app.folder_title(i),
-                    "ids": [
-                        app.chat_key(n) for n in members if app.chat_key(n) in chats
-                    ],
-                }
-                for i, (_, members) in enumerate(app.folders)
-                if i and (not archive or i != len(app.folders) - 1)
-            ]
-            if not in_archive
-            else [],
-            "feeds": {
-                title: [key for key in members if key in chats]
-                for title, members in feeds.items()
-            },
-            **app.prefs.feed_options(folder),
-        }
+        return self.app.directory.feed_data(self.app.selected_folder)
 
     async def feed_api(self, request):
         if request.method == "PUT":

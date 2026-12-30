@@ -159,7 +159,7 @@ class SearchScreen(ModalScreen):
             if self.matches is not stream:
                 return
             self.index = target
-            self.status(f"{target + 1} · {self.app.label(hit.source)}")
+            self.status(f"{target + 1} · {self.app.directory.label(hit.source)}")
             self.draw_context(rows, hit)
         except (OSError, ValueError, RuntimeError, RPCError) as exc:
             self.status(self.app.tr("find_error", type(exc).__name__))

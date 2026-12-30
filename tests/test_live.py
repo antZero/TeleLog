@@ -151,7 +151,7 @@ def test_preferences_and_aliases():
         async with restored.run_test() as pilot:
             assert restored.compact and restored.style_mode == Mode.minimal
             await pilot.press("f4")
-            assert restored.alias(name) == "queue"
+            assert restored.directory.alias(name) == "queue"
             field = restored.query_one(Input)
             for cmd in (
                 ":unalias",
