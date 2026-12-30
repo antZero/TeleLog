@@ -4,9 +4,10 @@ from typing import TYPE_CHECKING
 
 from telethon.errors import RPCError
 
-from ..diagnostics import timed
+from ..diagnostics import record, timed
 from ..editing import MessageDialog
 from ..feeds import Feed
+from ..media import Gallery
 from ..reactions import ReactionPicker
 from ..search import SearchScreen
 from ..telegram import UnsupportedReactions
@@ -116,8 +117,7 @@ def edit(app: TeleLog, *, delete):
     if isinstance(app.current, Feed):
         app.notify(app.tr("change_source"))
         return
-    rows = app.posts()
-    target = app.reading or app.post or (rows[-1] if rows else None)
+    target = app.selected_post()
     if not target or not target.mine or target.album:
         app.notify(app.tr("change_choose"))
         return
@@ -135,3 +135,23 @@ def edit(app: TeleLog, *, delete):
         app.refresh_messages()
 
     app.push_screen(MessageDialog(name, target, delete), restore)
+
+
+def preview(app: TeleLog, post, *, zoom=False):
+    record("attachment.preview")
+    items = post.attachments if post else ()
+    if not items:
+        app.notify(app.tr("no_media"))
+        return
+    name = post.source or app.current
+
+    async def download(item, preview):
+        return await app.transfers.download_item(name, item, preview)
+
+    def restore(_):
+        app.sync_panes()
+        chat_list.refresh_sidebar(app)
+        if app.reading is None:
+            app.redraw_chat(incoming=True, stay=True)
+
+    app.push_screen(Gallery(items, download, name, zoom=zoom), restore)

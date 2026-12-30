@@ -50,6 +50,12 @@ class Preferences:
     aliases: dict[str, str] = field(default_factory=dict)
     shortcuts: dict[str, str] = field(default_factory=dict)
 
+    def grouping(self, feed):
+        return (
+            feed.title in self.feed_dedup.get(feed.folder, []),
+            feed.title in self.feed_media_dedup.get(feed.folder, []),
+        )
+
     def feed_options(self, folder):
         return {
             key: getattr(self, field).get(folder, [])

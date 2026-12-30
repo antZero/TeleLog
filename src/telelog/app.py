@@ -1,7 +1,4 @@
 import logging
-import os
-import shutil
-import subprocess
 import sys
 from importlib.metadata import PackageNotFoundError, version
 
@@ -14,6 +11,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Input, Static
 from textual.worker import WorkerFailed
 
+from .clipboard import copy_local
 from .colors import PALETTES, Scheme
 from .commands.feeds import feed_command
 from .commands.router import submit
@@ -24,7 +22,6 @@ from .directory import ChatDirectory
 from .feeds import Feed, timeline
 from .history import Messages
 from .i18n import error_text
-from .media import Gallery
 from .model import demo_chats, group_posts
 from .modes import Mode
 from .navigation import ReadingPosition
@@ -162,23 +159,18 @@ class TeleLog(App):
             and name in self.directory.sources(self.current)
         )
 
-    def dedup_enabled(self):
-        return isinstance(
-            self.current, Feed
-        ) and self.current.title in self.prefs.feed_dedup.get(self.current.folder, [])
-
-    def media_dedup_enabled(self):
-        return isinstance(
-            self.current, Feed
-        ) and self.current.title in self.prefs.feed_media_dedup.get(
-            self.current.folder, []
+    def grouping(self):
+        return (
+            self.prefs.grouping(self.current)
+            if isinstance(self.current, Feed)
+            else (False, False)
         )
 
     def save_feeds(self, folder, feeds, **options):
         created = [
             title for title in feeds if title not in self.prefs.feeds.get(folder, {})
         ]
-        was_grouped = self.dedup_enabled(), self.media_dedup_enabled()
+        was_grouped = self.grouping()
         prefs = self.prefs.with_feeds(folder, feeds, options)
         prefs.save()
         record("feed.saved", count=len(feeds))
@@ -198,10 +190,7 @@ class TeleLog(App):
         if (
             isinstance(self.current, Feed)
             and self.current.folder == folder
-            and (
-                members_changed
-                or was_grouped != (self.dedup_enabled(), self.media_dedup_enabled())
-            )
+            and (members_changed or was_grouped != self.grouping())
         ):
             if members_changed:
                 self.position.reset()
@@ -362,27 +351,10 @@ class TeleLog(App):
             timeline_view.reflow(self)
 
     def copy_to_clipboard(self, text):
-        # VTE terminals may ignore OSC 52. Use the local desktop clipboard when available.
-        if not self.is_headless and not os.environ.get("SSH_CONNECTION"):
-            for display, command in (
-                ("WAYLAND_DISPLAY", ["wl-copy"]),
-                ("DISPLAY", ["xclip", "-selection", "clipboard"]),
-            ):
-                if os.environ.get(display) and shutil.which(command[0]):
-                    try:
-                        subprocess.run(
-                            command,
-                            input=text.encode(),
-                            stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL,
-                            timeout=1,
-                            check=True,
-                        )
-                    except (OSError, subprocess.SubprocessError):
-                        continue
-                    self._clipboard = text
-                    return
-        super().copy_to_clipboard(text)
+        if not self.is_headless and copy_local(text):
+            self._clipboard = text
+        else:
+            super().copy_to_clipboard(text)
 
     def _display(self, screen, renderable):
         # Cover the final terminal output, including modals, toasts and partial redraws.
@@ -453,11 +425,7 @@ class TeleLog(App):
 
     def merge(self, name, messages):
         self.store.merge(name, messages)
-        if (
-            self.showing(name)
-            and (self.dedup_enabled() or self.media_dedup_enabled())
-            and (self.post or self.reading)
-        ):
+        if self.showing(name) and any(self.grouping()) and (self.post or self.reading):
             previous = self.reading
             self.position.regroup(self.posts())
             if (
@@ -691,17 +659,21 @@ class TeleLog(App):
                 return timeline(
                     self.chats,
                     self.directory.sources(self.current),
-                    self.dedup_enabled(),
-                    self.media_dedup_enabled(),
+                    *self.grouping(),
                 )
         return group_posts(self.chats.get(self.current, []))
 
-    def selected_items(self):
+    def selected_post(self):
+        if self.listing:
+            return None
+        if selected := self.reading or self.post:
+            return selected
         rows = self.posts()
-        if self.listing or not rows:
-            return ()
-        selected = self.reading or self.post or rows[-1]
-        return selected.attachments
+        return rows[-1] if rows else None
+
+    def selected_items(self):
+        post = self.selected_post()
+        return post.attachments if post else ()
 
     def update_transfer(self, text):
         self.transfer = text
@@ -711,40 +683,28 @@ class TeleLog(App):
                 widget.display = bool(text)
 
     def action_preview(self, *, zoom=False):
-        record("attachment.preview")
-        items = self.selected_items()
-        if not items:
-            self.notify(self.tr("no_media"))
-            return
-        name = (self.reading or self.post or self.posts()[-1]).source or self.current
-
-        async def download(item, preview):
-            return await self.transfers.download_item(name, item, preview)
-
-        def restore(_):
-            self.sync_panes()
-            chat_list.refresh_sidebar(self)
-            if self.reading is None:
-                self.redraw_chat(incoming=True, stay=True)
-
-        self.push_screen(Gallery(items, download, name, zoom=zoom), restore)
+        dialogs.preview(self, self.selected_post(), zoom=zoom)
 
     def open_item(self, item, *, stream=True, source=None):
         name = source or self.current
         if isinstance(name, Feed):
-            name = (self.reading or self.post or self.posts()[-1]).source
+            post = self.selected_post()
+            if not post:
+                return
+            name = post.source
         self.transfers.open(name, item, stream=stream)
 
     def action_external(self, *, stream=True):
-        items = self.selected_items()
-        if not items:
+        post = self.selected_post()
+        if not post or not post.attachments:
             record("attachment.none", level=logging.WARNING)
-        if stream and len(items) > 1 and all(item.kind == "IMG" for item in items):
-            self.action_preview(zoom=True)
-        elif items:
-            self.open_item(items[0], stream=stream)
-        else:
             self.notify(self.tr("no_media"))
+            return
+        items = post.attachments
+        if stream and len(items) > 1 and all(item.kind == "IMG" for item in items):
+            dialogs.preview(self, post, zoom=True)
+        else:
+            self.open_item(items[0], stream=stream, source=post.source)
 
     def update_reply(self):
         bar = self.query_one("#reply", Static)
@@ -803,11 +763,10 @@ class TeleLog(App):
         if isinstance(self.current, Feed):
             self.notify(self.tr("feed_reply"))
             return
-        rows = self.posts()
-        if not rows:
+        target = self.selected_post()
+        if not target:
             self.notify(self.tr("no_reply"))
             return
-        target = self.reading or self.post or rows[-1]
         if self.reading is not None:
             self.close_reader()
         self.replies[self.current] = target

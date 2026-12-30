@@ -26,3 +26,11 @@ Run Ruff and pytest for Python changes. For browser changes run type checking, u
 ## Verification
 
 From the project root run `uv run ruff format --check`, `uv run ruff check` and `uv run pytest -q`. Follow the [browser development instructions](README.md#developing-the-settings-ui) to rebuild and test the frontend. Run `uv build --wheel` after rebuilding. Install the wheel into a fresh environment outside the repository to check that the packaged demo opens all five settings tabs.
+
+## Terminal responsibilities after the second pass
+
+- `directory.py` resolves chat and folder IDs, aliases, archived sources and unread counts for the terminal and the browser. It reads the current preferences after each settings change.
+- `conversation.py` applies edits, deletions, reactions and history merges to local data. Reply targets are scoped to their chat.
+- `commands/session.py` handles demo and diagnostic commands. `ui/dialogs.py` opens search, reaction, upload, edit and preview dialogs and restores the underlying view.
+- `ui/chat_list.py` renders the folder and chat lists. `ui/timeline.py` renders the timeline and reader and restores the scroll position after a format change.
+- `app.py` owns Textual lifecycle events, key actions and session coordination. Resolve the selected post once per attachment action so opening a file does not require repeated timeline construction.
