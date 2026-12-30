@@ -40,7 +40,10 @@ jobs:
           uv build
           uv tool install dist/*.whl
           "$(uv tool dir --bin)/telelog" --help
-          export PIPX_BIN_DIR="$RUNNER_TEMP/pipx-bin"
+          PIPX_HOME="$(mktemp -d "$RUNNER_TEMP/pipx.XXXXXXXX")"
+          export PIPX_HOME
+          export PIPX_BIN_DIR="$PIPX_HOME/bin"
+          export PIPX_MAN_DIR="$PIPX_HOME/man"
           uvx pipx install --python "$(uv python find 3.12)" dist/*.whl
           "$PIPX_BIN_DIR/telelog" --help
       - uses: actions/upload-artifact@v4
